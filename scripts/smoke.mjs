@@ -1,0 +1,388 @@
+// End-to-end smoke test: boots the built app with `vite preview`, drives it
+// through Playwright (Chromium), and writes screenshots + a JSON report to
+// artifacts/. Fails on console errors, unhandled rejections and failed checks.
+//
+// Usage: npm run build && npm run smoke
+
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
+import { createServer as createNetServer } from 'node:net'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { chromium } from 'playwright'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const artifacts = resolve(root, 'artifacts')
+const EXPECT_SPLAT = process.env.SMOKE_SKIP_SPLAT !== '1'
+let BASE = ''
+
+const results = []
+const consoleErrors = []
+const consoleNetworkNoise = []
+const failedRequests = []
+
+function check(name, ok, detail = '') {
+  results.push({ name, ok: !!ok, detail })
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`)
+}
+
+async function waitForServer(url, timeoutMs = 30000) {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(url)
+      if (res.ok) return true
+    } catch {
+      // retry
+    }
+    await sleep(250)
+  }
+  return false
+}
+
+async function startPreview(port, extraEnv = {}) {
+  // detached puts npx and its vite child in one process group so the whole
+  // group can be killed afterwards; otherwise a stale preview server keeps
+  // the port bound for the next run.
+  const proc = spawn('npx', ['--no-install', 'vite', 'preview', '--port', String(port), '--strictPort'], {
+    cwd: root,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, ...extraEnv },
+    detached: true,
+  })
+  proc.stderr.on('data', (d) => process.env.SMOKE_VERBOSE && process.stderr.write(d))
+  return {
+    proc,
+    stop() {
+      try {
+        process.kill(-proc.pid, 'SIGTERM')
+      } catch {
+        proc.kill('SIGTERM')
+      }
+    },
+  }
+}
+
+async function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = createNetServer()
+    s.once('error', reject)
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address()
+      s.close(() => resolve(port))
+    })
+  })
+}
+
+// Minimal OpenAI-compatible endpoint so the smoke test can exercise the real
+// streaming path through the Vite preview proxy without a local LLM.
+function startMockLlm() {
+  const MOCK_REPLY = ['Warm firelight ', 'flickers across the stones ', 'while the pines lean in to listen.']
+  const server = createServer((req, res) => {
+    const url = req.url ?? ''
+    if (req.method === 'GET' && url.endsWith('/models')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ object: 'list', data: [{ id: 'deepseek-mock', object: 'model' }] }))
+      return
+    }
+    if (req.method === 'POST' && url.endsWith('/chat/completions')) {
+      let body = ''
+      req.on('data', (c) => (body += c))
+      req.on('end', () => {
+        let parsed = {}
+        try {
+          parsed = JSON.parse(body)
+        } catch {
+          // ignore
+        }
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
+        const pieces = parsed.stream === false ? [MOCK_REPLY.join('')] : MOCK_REPLY
+        pieces.forEach((piece, i) => {
+          setTimeout(() => {
+            if (parsed.stream !== false) {
+              res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: piece } }] })}\n\n`)
+              if (i === pieces.length - 1) {
+                // vLLM-style trailing usage chunk with an empty choices array.
+                res.write('data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":10}}\n\n')
+                res.write('data: [DONE]\n\n')
+                res.end()
+              }
+            } else {
+              res.write(JSON.stringify({ choices: [{ message: { role: 'assistant', content: piece } }] }))
+              res.end()
+            }
+          }, 40 * (i + 1))
+        })
+      })
+      return
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json' })
+    res.end('{"error":"not found"}')
+  })
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address()
+      resolve({ server, url: `http://127.0.0.1:${addr.port}` })
+    })
+  })
+}
+
+async function main() {
+  await mkdir(artifacts, { recursive: true })
+  const mockLlm = await startMockLlm()
+  const port = Number(process.env.SMOKE_PORT ?? (await freePort()))
+  BASE = `http://127.0.0.1:${port}`
+  // Point the preview proxy at the mock endpoint for this run.
+  const server = await startPreview(port, { LLM_TARGET: mockLlm.url })
+  let browser
+  try {
+    if (!(await waitForServer(BASE))) throw new Error('preview server did not start')
+
+    // The full Chromium build (channel: 'chromium') gets hardware WebGL through
+    // ANGLE/Metal on this Mac; the default headless shell falls back to
+    // SwiftShader and renders at about 1 fps.
+    browser = await chromium.launch({
+      headless: true,
+      channel: 'chromium',
+      args: ['--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'],
+    })
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 })
+    const page = await context.newPage()
+
+    page.on('console', (msg) => {
+      if (msg.type() !== 'error') return
+      const text = msg.text()
+      if (/\/llm\/|localhost:8000\/v1\/|ERR_CONNECTION_REFUSED|Failed to load resource/.test(text)) consoleNetworkNoise.push(text)
+      else consoleErrors.push(text)
+    })
+    page.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`))
+    page.on('requestfailed', (req) => {
+      const url = req.url()
+      if (/\/llm\/|localhost:8000\/v1\//.test(url)) return
+      failedRequests.push(`${url} :: ${req.failure()?.errorText}`)
+    })
+
+    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => document.body.dataset.ready === 'true', undefined, { timeout: 120000 })
+    check('clearing world loads', true)
+    await page.screenshot({ path: resolve(artifacts, '01-loading-ready.png') })
+
+    const app = (fn, arg) => page.evaluate(fn, arg)
+    const stats = () => app(() => window.__app.getStats())
+
+    // --- enter the world ----------------------------------------------------
+    await page.click('#btn-start')
+    await page.waitForFunction(() => document.body.dataset.state === 'playing', undefined, { timeout: 10000 })
+    await sleep(1200)
+    check('enters playing state', (await app(() => window.__app.getState())) === 'playing')
+    const initial = await app(() => ({ p: window.__app.getPlayer(), g: window.__app.sampleGround(window.__app.getPlayer().x, window.__app.getPlayer().z) }))
+    check(
+      'player spawns on the terrain',
+      Math.abs(initial.p.y - initial.g) < 0.02 && Math.abs(initial.p.eyeY - initial.p.y - 1.7) < 0.1,
+      `feet y=${initial.p.y.toFixed(3)} ground=${initial.g.toFixed(3)} eye offset=${(initial.p.eyeY - initial.p.y).toFixed(3)}`,
+    )
+    await page.screenshot({ path: resolve(artifacts, '02-clearing-spawn.png') })
+
+    // --- movement + ground follow ------------------------------------------
+    await page.keyboard.down('KeyW')
+    await sleep(1000)
+    await page.keyboard.up('KeyW')
+    await sleep(250)
+    const moved = await app(() => {
+      const p = window.__app.getPlayer()
+      return { p, g: window.__app.sampleGround(p.x, p.z) }
+    })
+    const dist = Math.hypot(moved.p.x - initial.p.x, moved.p.z - initial.p.z)
+    check('W moves the player', dist > 1.5, `moved ${dist.toFixed(2)} m`)
+    check('camera follows the ground after walking', Math.abs(moved.p.y - moved.g) < 0.03 && moved.p.onGround, `feet=${moved.p.y.toFixed(3)} ground=${moved.g.toFixed(3)}`)
+
+    // sprint
+    const beforeSprint = await app(() => window.__app.getPlayer())
+    await page.keyboard.down('ShiftLeft')
+    await page.keyboard.down('KeyW')
+    await sleep(900)
+    await page.keyboard.up('KeyW')
+    await page.keyboard.up('ShiftLeft')
+    await sleep(300)
+    const afterSprint = await app(() => window.__app.getPlayer())
+    const sprintDist = Math.hypot(afterSprint.x - beforeSprint.x, afterSprint.z - beforeSprint.z)
+    check('sprint covers more ground than walking', sprintDist > dist * 1.05, `sprint ${sprintDist.toFixed(2)} m vs walk ${dist.toFixed(2)} m`)
+
+    // jump
+    await app(() => window.__app.setPose({ x: 1.8, z: 6.0, yaw: 0.2, pitch: -0.05 }))
+    await sleep(200)
+    const groundBeforeJump = await app(() => window.__app.getPlayer().y)
+    await page.keyboard.press('Space')
+    let apex = groundBeforeJump
+    for (let i = 0; i < 20; i++) {
+      await sleep(50)
+      const x = await app(() => window.__app.getPlayer())
+      apex = Math.max(apex, x.y)
+    }
+    check('Space jumps', apex - groundBeforeJump > 0.4, `apex +${(apex - groundBeforeJump).toFixed(2)} m`)
+
+    // --- hero screenshots ---------------------------------------------------
+    const shots = [
+      ['03-clearing-path.png', { x: 2.0, z: 9.5, yaw: 0.12, pitch: -0.03 }],
+      ['04-clearing-campfire.png', { x: 1.2, z: 3.2, yaw: 0.05, pitch: -0.12 }],
+      ['05-clearing-toward-sun.png', { x: 4.5, z: 4.0, yaw: -1.0, pitch: 0.06 }],
+      ['06-clearing-knoll-view.png', { x: -8.6, z: -8.2, yaw: 2.45, pitch: -0.08 }],
+    ]
+    for (const [file, pose] of shots) {
+      await app((p) => window.__app.setPose(p), pose)
+      await sleep(500)
+      await page.screenshot({ path: resolve(artifacts, file) })
+    }
+
+    // --- narrator (offline fallback) ---------------------------------------
+    await app(() => window.__app.setPose({ x: 1.2, z: 3.6, yaw: 0.05, pitch: -0.25 }))
+    await sleep(700)
+    await page.keyboard.press('KeyG')
+    await sleep(400)
+    const caption = await app(() => window.__app.getCaption())
+    check('guide caption appears with the endpoint offline', caption.length > 10, `caption="${caption.slice(0, 70)}"`)
+    await page.screenshot({ path: resolve(artifacts, '07-narrator-caption.png') })
+    await sleep(600)
+
+    // --- chat ---------------------------------------------------------------
+    await page.keyboard.press('KeyT')
+    await sleep(200)
+    check('chat panel opens', await app(() => window.__app.isChatOpen()))
+    await page.keyboard.type('What is burning over there?')
+    await page.keyboard.press('Enter')
+    await sleep(700)
+    const chatText = await page.evaluate(() => document.querySelector('#chat-log')?.textContent ?? '')
+    check('chat answers even when offline', /offline|endpoint/i.test(chatText), `log="${chatText.slice(-90)}"`)
+    await page.screenshot({ path: resolve(artifacts, '08-chat-offline.png') })
+    await page.keyboard.press('Escape')
+    await sleep(200)
+    check('Escape closes chat', !(await app(() => window.__app.isChatOpen())))
+
+    // --- quality presets ----------------------------------------------------
+    for (const preset of ['low', 'high', 'medium']) {
+      await app((p) => window.__app.setQuality(p), preset)
+      await sleep(900)
+      await page.screenshot({ path: resolve(artifacts, `09-clearing-quality-${preset}.png`) })
+    }
+    check('quality preset sticks', (await app(() => window.__app.getQuality())) === 'medium')
+
+    const clearStats = await stats()
+    check('clearing reports frames', clearStats.fps > 0, `fps=${clearStats.fps} frame=${clearStats.frameMs}ms draws=${clearStats.draws} tris=${clearStats.triangles}`)
+
+    // --- pause menu ---------------------------------------------------------
+    await page.keyboard.press('Escape')
+    await sleep(400)
+    const paused = (await app(() => window.__app.getState())) === 'paused'
+    check('Escape opens the pause menu', paused)
+    await page.screenshot({ path: resolve(artifacts, '10-pause-menu.png') })
+    if (paused) {
+      await page.click('#btn-resume')
+      await sleep(400)
+      check('Resume returns to playing', (await app(() => window.__app.getState())) === 'playing')
+    }
+
+    // --- splat world --------------------------------------------------------
+    if (EXPECT_SPLAT) {
+      console.log('... switching to the splat world from the pause menu')
+      await page.keyboard.press('Escape')
+      await sleep(400)
+      await page.click('#pause .world-card[data-world="splat"]')
+      await page.waitForFunction(() => document.body.dataset.state === 'playing' && document.body.dataset.world === 'splat', undefined, { timeout: 180000 })
+      await sleep(2500)
+      const info = await app(() => window.__app.getSplatInfo())
+      check('splat world loads a capture', !!info && info.numSplats > 1000, info ? `splats=${info.numSplats} source=${info.source} radius=${info.boundsRadius.toFixed(2)}` : 'no splat info')
+      const splatA = await app(() => window.__app.getCamera())
+      await page.screenshot({ path: resolve(artifacts, '11-splat-spawn.png') })
+      await page.keyboard.down('KeyW')
+      await sleep(800)
+      await page.keyboard.up('KeyW')
+      await sleep(300)
+      const splatB = await app(() => window.__app.getCamera())
+      const splatMoved = Math.hypot(splatB.x - splatA.x, splatB.y - splatA.y, splatB.z - splatA.z)
+      check('fly mode moves in the splat world', splatMoved > 0.5, `moved ${splatMoved.toFixed(2)} m`)
+      const splatStats = await stats()
+      check('splat world reports frames', splatStats.fps > 0, `fps=${splatStats.fps} frame=${splatStats.frameMs}ms draws=${splatStats.draws}`)
+      await page.keyboard.press('KeyG')
+      await sleep(500)
+      const splatCaption = await app(() => window.__app.getCaption())
+      check('narrator works in the splat world', splatCaption.length > 10, `caption="${splatCaption.slice(0, 60)}"`)
+      await page.screenshot({ path: resolve(artifacts, '12-splat-after-move.png') })
+
+      // Quality changes must also rebuild the splat pass chain cleanly.
+      await app(() => window.__app.setQuality('low'))
+      await sleep(800)
+      await page.screenshot({ path: resolve(artifacts, '12b-splat-quality-low.png') })
+      await app(() => window.__app.setQuality('medium'))
+      await sleep(800)
+      const splatStats2 = await stats()
+      check('splat world keeps rendering after quality changes', splatStats2.fps > 0, `fps=${splatStats2.fps} frame=${splatStats2.frameMs}ms`)
+
+      // Back to the clearing to make sure repeated world switches are clean.
+      await app(() => window.__app.switchWorld('clearing'))
+      await page.waitForFunction(() => document.body.dataset.state === 'playing' && document.body.dataset.world === 'clearing', undefined, { timeout: 120000 })
+      await sleep(1000)
+      check('switching back to the clearing works', (await app(() => window.__app.getWorldId())) === 'clearing')
+    }
+
+    const lastError = await app(() => window.__app.getLastError())
+    check('no world load errors', lastError === null, lastError ?? '')
+
+    // --- narrator connected to the mock DeepSeek endpoint via the proxy ----
+    const llmPage = await context.newPage()
+    llmPage.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(`llm-page: ${msg.text()}`)
+    })
+    llmPage.on('pageerror', (err) => consoleErrors.push(`llm-page pageerror: ${err.message}`))
+    await llmPage.goto(`${BASE}/?llm=/llm/v1`, { waitUntil: 'domcontentloaded' })
+    await llmPage.waitForFunction(() => document.body.dataset.ready === 'true', undefined, { timeout: 120000 })
+    await llmPage.waitForFunction(() => window.__app.getNarratorStatus() === 'connected', undefined, { timeout: 15000 })
+    check('narrator probe connects through the /llm proxy', true)
+    await llmPage.click('#btn-start')
+    await llmPage.waitForFunction(() => document.body.dataset.state === 'playing', undefined, { timeout: 10000 })
+    await sleep(600)
+    await llmPage.evaluate(() => window.__app.setPose({ x: 1.2, z: 3.4, yaw: 0.05, pitch: -0.3 }))
+    await sleep(400)
+    await llmPage.keyboard.press('KeyG')
+    await llmPage.waitForFunction(() => (window.__app.getCaption() ?? '').includes('Warm firelight flickers'), undefined, { timeout: 8000 }).catch(() => undefined)
+    const llmCaption = await llmPage.evaluate(() => window.__app.getCaption())
+    check('guide streams tokens from the LLM into the caption', llmCaption.includes('Warm firelight flickers across the stones'), `caption="${llmCaption.slice(0, 80)}"`)
+    await llmPage.screenshot({ path: resolve(artifacts, '13-narrator-llm-connected.png') })
+    await sleep(500)
+    await llmPage.keyboard.press('KeyT')
+    await llmPage.fill('#chat-input', 'What is burning?')
+    await llmPage.press('#chat-input', 'Enter')
+    await llmPage.waitForFunction(() => (document.querySelector('#chat-log')?.textContent ?? '').includes('Warm firelight flickers across the stones'), undefined, { timeout: 8000 }).catch(() => undefined)
+    const llmChat = await llmPage.evaluate(() => document.querySelector('#chat-log')?.textContent ?? '')
+    check('chat answers stream from the LLM', llmChat.includes('Warm firelight flickers across the stones'), `log="${llmChat.slice(-80)}"`)
+    const chip = await llmPage.evaluate(() => document.querySelector('#narrator-chip')?.textContent ?? '')
+    check('narrator chip shows the connected model', /connected/i.test(chip) && /deepseek-mock/.test(chip), `chip="${chip}"`)
+    await llmPage.screenshot({ path: resolve(artifacts, '14-chat-llm-connected.png') })
+    await llmPage.close()
+    check('no console errors', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | '))
+    check('no failed requests', failedRequests.length === 0, failedRequests.slice(0, 3).join(' | '))
+
+    const report = {
+      when: new Date().toISOString(),
+      results,
+      stats: { clearing: clearStats },
+      consoleErrors,
+      consoleNetworkNoise,
+      failedRequests,
+    }
+    await writeFile(resolve(artifacts, 'smoke-report.json'), JSON.stringify(report, null, 2))
+    const failed = results.filter((r) => !r.ok)
+    console.log(`\n${results.length - failed.length}/${results.length} checks passed`)
+    if (failed.length > 0) process.exitCode = 1
+  } finally {
+    if (browser) await browser.close().catch(() => undefined)
+    server.stop()
+    mockLlm.server.close()
+  }
+}
+
+main().catch((err) => {
+  console.error('smoke test crashed:', err)
+  process.exitCode = 1
+})

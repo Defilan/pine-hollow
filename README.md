@@ -1,0 +1,187 @@
+# Pine Hollow
+
+An explorable, photoreal 3D world that runs entirely in the browser, with an optional narrator powered by a local DeepSeek (or any OpenAI-compatible) endpoint.
+
+Two places to explore:
+
+- **Pine Hollow**: a forest clearing at golden hour, built from scanned Poly Haven assets with PBR materials, an HDRI sky matched to a dynamic sun, dynamic shadows, GTAO, screen-space volumetric light shafts, HDR bloom, a film-style colour grade, wind-driven foliage, drifting dust motes and a flickering campfire. You walk it in first person with collision against trees, rocks, the fallen log and the terrain.
+- **Painted Room**: a captured bedroom rendered with Gaussian splatting through [Spark](https://sparkjs.dev), a second world you fly through with the same controls and the same post-processing.
+
+```
+npm install
+npm run dev        # http://127.0.0.1:5173
+```
+
+Requires Node 20+ and a WebGL2 browser. Everything works offline once `node_modules` is installed; the narrator is optional and the world degrades to curated text when no endpoint answers.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| Click **Enter the world** | Start, lock the pointer (click and drag also looks around when pointer lock is unavailable) |
+| `W` `A` `S` `D` | Move (walk mode) or fly along the view direction (splat room) |
+| Mouse | Look |
+| `Shift` | Sprint / fly faster |
+| `Space` | Jump (walk) or rise (fly) |
+| `C` or `Ctrl` | Crouch (walk) or descend (fly) |
+| `G` | Guide: the narrator describes what you are looking at |
+| `F` | Ambient flavor line |
+| `T` | Chat with the narrator |
+| `Q` | Cycle quality: low, medium, high |
+| `` ` `` | Performance overlay (fps, frame time, draw calls, triangles) |
+| `Esc` | Close chat, or open the pause menu (world switch, quality, narrator settings) |
+
+In the splat room the fly bounds are a 0.7 m soft sphere just ahead of the spawn point; scanning showed the capture turns empty (black) beyond about 0.8 m from the spawn, so the camera is held where the room stays visible in every direction. Move with the mouse to look around, `W`/`S` to drift along the view direction, `Space`/`C` to rise and sink.
+
+## The narrator (optional local LLM)
+
+The narrator talks to any OpenAI-compatible `/v1` endpoint. The intended target is a DeepSeek model served locally, for example with vLLM on port 8000:
+
+```bash
+vllm serve deepseek-ai/DeepSeek-R1-Distill-Qwen-7B --port 8000
+```
+
+How the app reaches it:
+
+- **Dev and preview servers** (`npm run dev`, `npm run preview`): the app defaults to `/llm/v1`, which Vite proxies to `http://localhost:8000` (override with `LLM_TARGET=http://host:port npm run dev`). No CORS setup is needed because the browser only talks to Vite.
+- **Static production build**: the default becomes `http://localhost:8000/v1` (direct). Recent vLLM releases disable cross-origin browser access by default, so either permit the page origin or build with the proxy path:
+
+  ```bash
+  vllm serve <deepseek-model> --port 8000 --allowed-origins http://localhost:4173
+  # or serve the built app behind the Vite preview proxy:
+  VITE_LLM_BASE_URL=/llm/v1 npm run build && npm run preview
+  ```
+
+- **Overrides**, highest priority first: `?llm=http://host:8000/v1&model=<id>` query parameters, then the values saved from the pause menu (**Local narrator** section, stored in `localStorage`), then `VITE_LLM_BASE_URL` / `VITE_LLM_MODEL` at build time, then the defaults above. The base URL may be an origin (`http://gpu.lan:8000`, `/v1` is appended) or a full base path.
+- The API key field is optional; local servers usually accept any non-empty token. If your server sets `--api-key`, enter the same value.
+- On startup the app probes `GET /models` with a 1.5 s timeout and shows the status in the HUD chip (`Narrator: connected (model)`, `offline`, or `unauthorized`). The first listed model is used when no model is configured.
+
+What the narrator does:
+
+- **Guide (`G`)**: resolves the landmark under the crosshair (or the one you are standing at) through the same landmark registry the 3D world uses, and streams a two-sentence description grounded in that landmark's facts.
+- **Flavor (`F`, and automatically at most once per landmark per session with a 20 s cooldown)**: one ambient sentence.
+- **Chat (`T`)**: short answers about the world. History is trimmed to the last 8 turns.
+- Every request streams over SSE, one in flight at a time (a new request aborts the previous), 20 s timeout, rendered with `textContent` only. When the endpoint is unreachable, guide and flavor fall back to curated lines and chat answers with a short offline notice; nothing blocks the render loop.
+
+Environment settings for ports and keys are never read from the page; the only network calls the app makes by default are the probe and the narrator requests to the endpoint you configure.
+
+## Quality presets
+
+| | Low | Medium (default) | High |
+| --- | --- | --- | --- |
+| Render scale | 0.75x, pixel ratio cap 1 | 1x, cap 1 | 1x, cap 1.5 |
+| Shadow map | 1024 | 2048 | 4096 |
+| GTAO | off | half-res | higher sample count |
+| Light shafts (god rays) | off | on | on |
+| Bloom | off | on | on |
+| Anti-aliasing | FXAA | SMAA | SMAA |
+| Foliage, fern, grass density | 45% | 75% | 100% |
+| Spark splats | `maxStdDev` sqrt(5), LOD 0.6 | defaults | LOD 1.25 |
+
+The first preset is guessed from cores, pixel ratio and pointer type, then stored in `localStorage`. Switch live with `Q`, the HUD select, or the pause menu. The render loop pauses work when the tab is hidden.
+
+## Project layout
+
+```
+index.html                 loading screen, HUD, pause menu, chat markup
+vite.config.ts             dev/preview servers, /llm proxy, vitest config
+assets.manifest.json       pinned source assets and their processing options
+scripts/
+  fetch-assets.mjs         downloads Poly Haven assets, optimizes models, splat download
+  find-sun.mjs             measures the HDRI sun azimuth/elevation for sun.ts
+  probe-framing.mjs        numeric screenshot probe used to tune sun alignment and splat framing
+  inspect-models.mjs       prints triangles, materials and bounds of the optimized GLBs
+  smoke.mjs                Playwright end-to-end smoke test (also covers a mock LLM endpoint)
+src/
+  main.ts                  bootstrap and fatal error handling
+  app/App.ts               owns renderer, composer, worlds, controller, narrator and UI wiring
+  core/
+    Renderer setup lives in App; Quality.ts holds the presets and detection
+    PostFX.ts              EffectComposer chain, rebuilt per world and quality
+    passes/GodRaysPass.ts  screen-space light shafts from a proxy occlusion mask
+    passes/ColorGradePass.ts  contrast, saturation, split tone, vignette, grain, CA
+    Assets.ts              GLTF (meshopt), HDR and texture loaders
+  controls/
+    Input.ts               keyboard, pointer lock, drag-look fallback
+    controllerMath.ts      pure kinematic controller (walk and fly), unit-tested
+  llm/
+    LlmClient.ts           OpenAI-compatible client, SSE streaming, error mapping
+    sse.ts                 incremental Server-Sent Events parser
+    Narrator.ts            guide, flavor and chat orchestration with local fallbacks
+    prompts.ts             grounded system and user prompts
+    config.ts              endpoint configuration precedence and persistence
+  ui/                      LoadingScreen, Hud, CaptionCard, ChatPanel, PauseMenu, SettingsPanel, UILayer
+  world/
+    World.ts               World interface every area implements
+    landmarks.ts           landmark registry and crosshair resolver shared with the narrator
+    pineClearing/          terrainMath, Terrain (two-layer ground shader), SkyLighting, Props
+                           (instancing, scatter, LODs), Grass (procedural tufts, wind), Campfire,
+                           Dust, Occluders (god-ray silhouettes), wind.ts, sun.ts, landmarks.ts
+    splatRoom/             Spark SplatMesh world, framing config, local/remote resolution
+  util/                    seeded RNG, hashing, value noise/fbm, scalar helpers
+tests/                     vitest suites: controller, terrain, SSE/LLM client, prompts/landmarks/quality
+public/assets/             committed optimized assets + ATTRIBUTION.md
+```
+
+## Rendering notes
+
+- **Renderer**: three.js r187 `WebGLRenderer` (WebGL2) with `EffectComposer`. three.js r188 (published 2026-12-21) removed the classic `GTAOPass` from the addons, so the project pins r187. WebGPURenderer was not used: EffectComposer and Spark both target the classic renderer.
+- **Pass order (clearing)**: `RenderPass -> GTAO -> GodRays -> HDR clamp -> UnrealBloom -> ColorGrade -> OutputPass (ACES + sRGB) -> SMAA/FXAA`. The composer renders to half-float HDR buffers.
+- **HDR clamp before bloom**: the HDRI sun is thousands of times brighter than the sky. UnrealBloomPass blurs its input directly, so without a ceiling the bloom halo flooded the frame to white (measured: about 11% of the frame clipped). A tiny hue-preserving clamp at 6.0 bounds bloom input and keeps the sun a modest glow; ACES maps values above that to near-white anyway.
+- **Sun alignment**: `scripts/find-sun.mjs` finds the brightest region of `qwantani_puresky_2k.hdr` and converts it to a direction with three's equirect mapping. `sun.ts` stores it plus the target azimuth. The visible sun azimuth becomes `HDRI azimuth - ENV_ROTATION_Y`, verified by rendering the sky toward the computed sun direction and locating clipped pixels (centre [0.50, 0.52] when facing the sun).
+- **God rays**: a proxy scene (terrain plus trunk and canopy silhouettes, a few thousand triangles) renders black-on-white at the main camera into a half-res mask; a radial blur marches toward the sun's screen position and adds sun-tinted shafts. The pass fades as the sun leaves the frame and is skipped on low.
+- **Terrain**: one analytic heightfield (`terrainMath.ts`) drives the mesh, scatter placement, colliders and the player controller. The ground material extends `MeshStandardMaterial` through `onBeforeCompile` to blend the forest floor with the footpath using a generated mask texture (path mask, macro variation, edge noise).
+- **Foliage**: scanned Poly Haven foliage is converted from blended transparency to alpha-tested cutouts (depth writes, no sorting artifacts), gets a per-material wind sway in the vertex shader, and is instanced. Hero trees and firs cast shadows; the outer ring uses decimated LODs with 512 px textures and does not cast. Grass is a procedural 36-triangle tuft geometry with up-facing normals, instanced a couple of thousand times.
+- **Splat room**: Spark renders into the same composer. The world lazily imports Spark (so the clearing loads without its 2.7 MB script), loads `room.spz` from `public/assets` (HEAD-checked first, falling back to the hosted copy), normalizes the capture with `quaternion.set(1,0,0,0)` and `scale 0.5`, derives the spawn and fly bounds from the capture's bounding box, and exposes `maxStdDev` / `lodScale` to the quality presets. Never issue a Range request against the splat URL: it caches a partial body and the full fetch later fails to decompress (`corrupt deflate stream`).
+- **World switching**: each world disposes its geometries, materials, textures and GPU targets. Both worlds share one camera, controller, composer and UI.
+
+## Assets and the asset pipeline
+
+All optimized assets are committed under `public/assets` (about 28 MB total) so the app runs without any setup step.
+
+```bash
+npm run fetch-assets                        # models, textures and HDRI from assets.manifest.json
+npm run fetch-assets -- --with-splats       # also download room.spz (~7.8 MB)
+node scripts/find-sun.mjs public/assets/hdri/qwantani_puresky_2k.hdr
+```
+
+`fetch-assets.mjs` pulls each pinned Poly Haven asset (originals cached in `.cache/`), runs `gltf-transform optimize` (meshopt compression, WebP textures, simplification tuned per model) and converts terrain textures to WebP. Raw Poly Haven bundles are large (`island_tree_02` is 46 MB at 1k with 1.76 M triangles); the optimized GLBs total about 10 MB.
+
+| Asset | Source | Use | Optimized size |
+| --- | --- | --- | --- |
+| `qwantani_puresky` (2k HDR) | Poly Haven, CC0 | sky, IBL, sun position | 4.6 MB |
+| `island_tree_02` + LOD | Poly Haven, CC0 | hero broadleaf trees, outer ring | 2.5 + 0.9 MB |
+| `fir_sapling` + LOD | Poly Haven, CC0 | conifer stand, outer ring | 2.0 + 1.1 MB |
+| `dead_tree_trunk_02`, `pine_roots`, `boulder_01` | Poly Haven, CC0 | fallen log, roots, knoll rocks | 0.8, 1.7, 1.3 MB |
+| `fern_02`, `nettle_plant`, `periwinkle_plant` | Poly Haven, CC0 | instanced understory | 0.08, 0.15, 0.25 MB |
+| `forrest_ground_01` (2k), `stony_dirt_path` (1k) | Poly Haven, CC0 | terrain albedo, normal, ARM | 4.6 + 1.1 MB WebP |
+| `room.spz` (500k splats) | World Labs Marble scene distributed with Spark example assets (`painted_bedroom.spz`) | Painted Room world | 7.8 MB |
+
+`public/assets/ATTRIBUTION.md` is generated with the same credits. The Spark example asset repository does not state a license per splat file; replace `room.spz` with your own capture before redistributing. Any `.spz`, `.ply`, `.sog` or `.ksplat` capture can be swapped in with `?splat=<url>` or by editing `assets.manifest.json` and `ROOM_CONFIG` in `src/world/splatRoom/index.ts`.
+
+## Verification
+
+```bash
+npm run typecheck    # tsc --noEmit, strict
+npm run test         # vitest: 48 tests across controller, terrain, SSE/LLM client, prompts, landmarks, quality
+npm run build        # typecheck + production bundle
+npm run smoke        # Playwright Chromium against the built app, screenshots in artifacts/
+```
+
+`npm run smoke` boots `vite preview`, checks the clearing (load, spawn on terrain, walking, sprinting, jumping, ground follow, offline narrator caption, offline chat, quality switches, pause menu), switches to the splat room (capture loaded, fly movement, frames, narrator), switches back, then opens a second page pointed at a mock OpenAI-compatible server through the `/llm` proxy and verifies streamed guide and chat replies and the connected chip. It fails on console errors, page errors, failed requests and failed checks, and writes `artifacts/smoke-report.json` plus numbered screenshots. Set `SMOKE_SKIP_SPLAT=1` to skip the splat room.
+
+On an Apple M-series laptop the smoke run reported 60 fps (16.7 ms frames) in both worlds at the medium preset in a 1280x720 Chromium window, with about 108 draw calls and 10 million triangles per frame across all passes (shadow map, GTAO, god rays, scene, bloom, grade, AA).
+
+## Known limitations
+
+- No touch controls (the plan listed them as a stretch).
+- The Painted Room has baked lighting and no geometry collision; the camera is clamped to a sphere inside the room.
+- Splat framing (`ROOM_CONFIG`) is tuned for `room.spz`; a different capture needs its own spawn fraction and bounds, found with `node scripts/probe-framing.mjs room-grid` and a yaw sweep around candidate positions. The room's fly range is intentionally small because the capture is only solid near the spawn.
+- The clearing is a single hand-composed area; new areas implement the `World` interface.
+- Screenshots are checked numerically (exposure, clipped area, contrast, sun position) rather than compared against reference images.
+
+## Credits
+
+- Rendering: [three.js](https://threejs.org) (MIT), [Spark](https://sparkjs.dev) by World Labs and contributors (MIT).
+- Assets: [Poly Haven](https://polyhaven.com) (CC0). The Painted Room capture is the `painted_bedroom.spz` scene distributed with Spark's example assets.
+- Splat framing and sun alignment were tuned with the numeric probe in `scripts/probe-framing.mjs`.

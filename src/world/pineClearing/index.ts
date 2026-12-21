@@ -1,0 +1,251 @@
+import * as THREE from 'three'
+import type { WorldLoadContext } from '../World'
+import type { SpawnPose, World } from '../World'
+import type { QualitySettings } from '../../core/Quality'
+import type { CircleCollider } from '../../controls/controllerMath'
+import type { GodRaysConfig } from '../../core/PostFX'
+import type { WorldBrief } from '../../llm/prompts'
+import { clamp } from '../../util/math'
+import { Terrain } from './Terrain'
+import { SkyLighting } from './SkyLighting'
+import { buildProps, disposeProps, PROP_BOUNDS_RADIUS, type PropModelSources, type PropSet } from './Props'
+import { Campfire } from './Campfire'
+import { DustMotes } from './Dust'
+import { GodRayOccluders } from './Occluders'
+import { windUniforms } from './wind'
+import { CAMPFIRE, SPAWN, terrainHeight } from './terrainMath'
+import { PINE_HOLLOW_AMBIENT, PINE_HOLLOW_LANDMARKS, PINE_HOLLOW_SUMMARY } from './landmarks'
+
+const HDRI_URL = '/assets/hdri/qwantani_puresky_2k.hdr'
+const TEX = '/assets/textures'
+const MODELS: Record<keyof PropModelSources, string> = {
+  tree: '/assets/models/island_tree_02.glb',
+  treeLod: '/assets/models/island_tree_02_lod.glb',
+  fir: '/assets/models/fir_sapling.glb',
+  firLod: '/assets/models/fir_sapling_lod.glb',
+  log: '/assets/models/dead_tree_trunk_02.glb',
+  roots: '/assets/models/pine_roots.glb',
+  boulder: '/assets/models/boulder_01.glb',
+  fern: '/assets/models/fern_02.glb',
+  nettle: '/assets/models/nettle_plant.glb',
+  periwinkle: '/assets/models/periwinkle_plant.glb',
+}
+
+const MODEL_WEIGHTS: Record<keyof PropModelSources, number> = {
+  tree: 4,
+  treeLod: 3,
+  fir: 3,
+  firLod: 3,
+  log: 1,
+  roots: 2,
+  boulder: 2,
+  fern: 1,
+  nettle: 1,
+  periwinkle: 1,
+}
+
+export class PineClearingWorld implements World {
+  readonly id = 'clearing' as const
+  readonly title = 'Pine Hollow'
+  readonly subtitle = 'A forest clearing at golden hour'
+  readonly kind = 'mesh' as const
+  readonly moveMode = 'walk' as const
+  readonly scene: THREE.Scene
+  readonly spawn: SpawnPose
+  readonly boundsCenter = { x: 0, z: 0 }
+  readonly boundsRadius = PROP_BOUNDS_RADIUS
+  readonly heightAt = terrainHeight
+  readonly colliders: ReadonlyArray<CircleCollider>
+  readonly landmarks = PINE_HOLLOW_LANDMARKS
+
+  private readonly sky: SkyLighting
+  private readonly terrain: Terrain
+  private readonly props: PropSet
+  private readonly campfire: Campfire
+  private readonly dust: DustMotes
+  private readonly occluders: GodRayOccluders
+  private readonly textures: THREE.Texture[]
+  private readonly godRays: GodRaysConfig
+
+  constructor(parts: {
+    scene: THREE.Scene
+    sky: SkyLighting
+    terrain: Terrain
+    props: PropSet
+    campfire: Campfire
+    dust: DustMotes
+    occluders: GodRayOccluders
+    textures: THREE.Texture[]
+  }) {
+    this.scene = parts.scene
+    this.sky = parts.sky
+    this.terrain = parts.terrain
+    this.props = parts.props
+    this.campfire = parts.campfire
+    this.dust = parts.dust
+    this.occluders = parts.occluders
+    this.textures = parts.textures
+    this.dust.setPixelRatio(1)
+    this.campfire.setPixelRatio(1)
+    this.colliders = [...parts.props.colliders, { x: CAMPFIRE.x, z: CAMPFIRE.z, radius: 0.85 }]
+    this.spawn = {
+      x: SPAWN.x,
+      y: terrainHeight(SPAWN.x, SPAWN.z),
+      z: SPAWN.z,
+      yaw: SPAWN.yaw,
+      pitch: -0.05,
+    }
+    this.godRays = {
+      occluderScene: parts.occluders.scene,
+      sunDir: this.sky.sunDirection.clone(),
+      color: new THREE.Color(1.0, 0.72, 0.42),
+      intensity: 0.62,
+    }
+  }
+
+  getGodRays(): GodRaysConfig | null {
+    return this.godRays
+  }
+
+  getWorldBrief(location: string, nearby: string[]): WorldBrief {
+    return { title: this.title, summary: PINE_HOLLOW_SUMMARY, location, nearby }
+  }
+
+  getAmbientLines(): string[] {
+    return PINE_HOLLOW_AMBIENT
+  }
+
+  setQuality(quality: QualitySettings): void {
+    this.sky.applyQuality(quality)
+    this.props.applyDensity(quality.density)
+    this.dust.setEnabled(quality.dust)
+  }
+
+  setPixelRatio(ratio: number): void {
+    this.dust.setPixelRatio(ratio)
+    this.campfire.setPixelRatio(ratio)
+  }
+
+  update(_dt: number, time: number, _camera: THREE.PerspectiveCamera): void {
+    windUniforms.uTime.value = time
+    this.campfire.update(time)
+    this.dust.update(time)
+  }
+
+  dispose(): void {
+    this.scene.remove(this.terrain.mesh)
+    this.scene.remove(this.props.root)
+    this.scene.remove(this.campfire.group)
+    this.scene.remove(this.dust.points)
+    this.sky.dispose()
+    this.terrain.dispose()
+    disposeProps(this.props.root)
+    this.campfire.dispose()
+    this.dust.dispose()
+    this.occluders.dispose()
+    for (const t of this.textures) t.dispose()
+  }
+}
+
+export async function createPineClearingWorld(ctx: WorldLoadContext): Promise<PineClearingWorld> {
+  const { renderer, assets, quality, onProgress } = ctx
+
+  interface Task {
+    key: string
+    label: string
+    weight: number
+    start: (report: (fraction: number) => void) => Promise<unknown>
+  }
+  const tasks: Task[] = []
+  const add = (key: string, label: string, weight: number, start: Task['start']): void => {
+    tasks.push({ key, label, weight, start })
+  }
+
+  add('hdri', 'Raising the sky', 2.5, (rep) => assets.loadHDR(HDRI_URL, rep))
+  const textureSpecs: Array<[string, string, boolean]> = [
+    ['groundDiffuse', `${TEX}/forrest_ground_01_diff.webp`, true],
+    ['groundNormal', `${TEX}/forrest_ground_01_nor.webp`, false],
+    ['groundArm', `${TEX}/forrest_ground_01_arm.webp`, false],
+    ['pathDiffuse', `${TEX}/stony_dirt_path_diff.webp`, true],
+    ['pathNormal', `${TEX}/stony_dirt_path_nor.webp`, false],
+    ['pathArm', `${TEX}/stony_dirt_path_arm.webp`, false],
+  ]
+  for (const [key, url, srgb] of textureSpecs) {
+    add(key, 'Laying the forest floor', 1.0, () => assets.loadTexture(url, { srgb, repeat: true, anisotropy: 8 }))
+  }
+  for (const key of Object.keys(MODELS) as Array<keyof PropModelSources>) {
+    add(`model:${key}`, 'Growing the forest', MODEL_WEIGHTS[key], (rep) => assets.loadGLB(MODELS[key], rep))
+  }
+
+  const totalWeight = tasks.reduce((acc, t) => acc + t.weight, 0)
+  const fractions = new Array<number>(tasks.length).fill(0)
+  let lastEmit = -1
+  const emit = (label: string): void => {
+    const done = tasks.reduce((acc, t, i) => acc + t.weight * fractions[i], 0)
+    const p = clamp(done / totalWeight, 0, 0.97)
+    if (p - lastEmit > 0.005 || p >= 0.97) {
+      lastEmit = p
+      onProgress(p, label)
+    }
+  }
+
+  const settled = await Promise.all(
+    tasks.map(async (task, i) => {
+      const value = await task.start((f) => {
+        fractions[i] = Math.max(fractions[i], clamp(f, 0, 1))
+        emit(task.label)
+      })
+      fractions[i] = 1
+      emit(task.label)
+      return [task.key, value] as const
+    }),
+  )
+  const res = Object.fromEntries(settled) as Record<string, unknown>
+  const hdri = res.hdri as unknown as THREE.DataTexture
+  const models = Object.fromEntries(
+    (Object.keys(MODELS) as Array<keyof PropModelSources>).map((k) => [k, res[`model:${k}`]]),
+  ) as unknown as PropModelSources
+  const textures = {
+    groundDiffuse: res.groundDiffuse as unknown as THREE.Texture,
+    groundNormal: res.groundNormal as unknown as THREE.Texture,
+    groundArm: res.groundArm as unknown as THREE.Texture,
+    pathDiffuse: res.pathDiffuse as unknown as THREE.Texture,
+    pathNormal: res.pathNormal as unknown as THREE.Texture,
+    pathArm: res.pathArm as unknown as THREE.Texture,
+  }
+
+  onProgress(0.98, 'Shaping the clearing')
+  const scene = new THREE.Scene()
+  scene.name = 'pine-hollow'
+
+  const sky = new SkyLighting(scene, renderer, hdri, quality)
+  const terrain = new Terrain(textures)
+  scene.add(terrain.mesh)
+
+  const props = buildProps(models)
+  props.applyDensity(quality.density)
+  scene.add(props.root)
+
+  const campfire = new Campfire(CAMPFIRE.x, CAMPFIRE.z)
+  scene.add(campfire.group)
+
+  const dust = new DustMotes(quality.dust ? 320 : 0, 1)
+  dust.setEnabled(quality.dust)
+  scene.add(dust.points)
+
+  const occluders = new GodRayOccluders(props.occluders)
+
+  const world = new PineClearingWorld({
+    scene,
+    sky,
+    terrain,
+    props,
+    campfire,
+    dust,
+    occluders,
+    textures: Object.values(textures),
+  })
+  world.setQuality(quality)
+  onProgress(1, 'Ready')
+  return world
+}

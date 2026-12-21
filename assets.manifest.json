@@ -1,0 +1,115 @@
+{
+  "hdri": [
+    {
+      "id": "qwantani_puresky",
+      "res": "2k",
+      "out": "hdri/qwantani_puresky_2k.hdr"
+    }
+  ],
+  "textures": [
+    {
+      "id": "forrest_ground_01",
+      "res": "2k",
+      "out": "textures/forrest_ground_01",
+      "maxSize": 2048,
+      "quality": 86
+    },
+    {
+      "id": "stony_dirt_path",
+      "res": "1k",
+      "out": "textures/stony_dirt_path",
+      "maxSize": 1024,
+      "quality": 86
+    }
+  ],
+  "models": [
+    {
+      "id": "island_tree_02",
+      "res": "1k",
+      "out": "models/island_tree_02.glb",
+      "simplifyError": 0.004,
+      "simplifyRatio": 0.08,
+      "textureSize": 1024
+    },
+    {
+      "id": "fir_sapling",
+      "res": "1k",
+      "out": "models/fir_sapling.glb",
+      "simplifyError": 0.005,
+      "simplifyRatio": 0.1,
+      "textureSize": 1024
+    },
+    {
+      "id": "dead_tree_trunk_02",
+      "res": "1k",
+      "out": "models/dead_tree_trunk_02.glb",
+      "simplifyError": 0.002,
+      "simplifyRatio": 0.25,
+      "textureSize": 1024
+    },
+    {
+      "id": "pine_roots",
+      "res": "1k",
+      "out": "models/pine_roots.glb",
+      "simplifyError": 0.002,
+      "simplifyRatio": 0.3,
+      "textureSize": 1024
+    },
+    {
+      "id": "boulder_01",
+      "res": "1k",
+      "out": "models/boulder_01.glb",
+      "simplifyError": 0.002,
+      "simplifyRatio": 0.2,
+      "textureSize": 1024
+    },
+    {
+      "id": "fern_02",
+      "res": "1k",
+      "out": "models/fern_02.glb",
+      "simplifyError": 0.003,
+      "simplifyRatio": 0.4,
+      "textureSize": 512
+    },
+    {
+      "id": "nettle_plant",
+      "res": "1k",
+      "out": "models/nettle_plant.glb",
+      "simplifyError": 0.003,
+      "simplifyRatio": 0.2,
+      "textureSize": 512
+    },
+    {
+      "id": "periwinkle_plant",
+      "res": "1k",
+      "out": "models/periwinkle_plant.glb",
+      "simplifyError": 0.003,
+      "simplifyRatio": 0.25,
+      "textureSize": 512
+    },
+    {
+      "id": "island_tree_02",
+      "res": "1k",
+      "out": "models/island_tree_02_lod.glb",
+      "simplifyError": 0.01,
+      "simplifyRatio": 0.022,
+      "textureSize": 512
+    },
+    {
+      "id": "fir_sapling",
+      "res": "1k",
+      "out": "models/fir_sapling_lod.glb",
+      "simplifyError": 0.01,
+      "simplifyRatio": 0.06,
+      "textureSize": 512
+    }
+  ],
+  "splats": [
+    {
+      "id": "room",
+      "out": "splats/room.spz",
+      "url": "https://storage.googleapis.com/forge-dev-public/painted_bedroom.spz",
+      "credit": "Painted bedroom capture (World Labs Marble scene, distributed in the Spark example assets as painted-bedroom.spz)"
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Pine Hollow: an explorable photoreal forest clearing and a Gaussian splat room in the browser." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%23241a0e%27/%3E%3Cpath d=%27M16 6l7 13h-4l4 7H9l4-7h-4z%27 fill=%27%23e8a24a%27/%3E%3C/svg%3E" />
+    <title>Pine Hollow</title>
+  </head>
+  <body>
+    <canvas id="scene" aria-label="Explorable 3D world"></canvas>
+
+    <div id="hud" class="hidden">
+      <div id="hud-top">
+        <div class="hud-group">
+          <span id="world-label">Pine Hollow</span>
+          <span id="narrator-chip" class="chip" data-status="unknown" title="Local narrator status">Narrator: checking</span>
+        </div>
+        <div class="hud-group">
+          <label class="sr-only" for="quality-select">Quality preset</label>
+          <select id="quality-select">
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+          </select>
+          <button id="btn-chat" class="ghost-btn" type="button" title="Ask the narrator (T)">Chat</button>
+          <button id="btn-menu" class="ghost-btn" type="button" title="Open menu (Esc)">Menu</button>
+        </div>
+      </div>
+      <div id="crosshair" aria-hidden="true"></div>
+      <div id="caption" class="hidden" role="status" aria-live="polite">
+        <span id="caption-speaker">Narrator</span>
+        <span id="caption-text"></span>
+      </div>
+      <div id="toast" class="hidden" role="status" aria-live="polite"></div>
+      <div id="hint">WASD move · Mouse look · Shift sprint · Space jump · C crouch · G guide · F flavor · T chat · Q quality · Esc menu</div>
+    </div>
+
+    <section id="loading" class="overlay">
+      <div class="panel hero">
+        <p class="eyebrow">A browser-native 3D world</p>
+        <h1>Pine Hollow</h1>
+        <p class="lede">An explorable forest clearing at golden hour, and a captured room rendered with Gaussian splatting.</p>
+        <div class="world-picker" role="radiogroup" aria-label="Choose a world">
+          <button class="world-card selected" data-world="clearing" type="button" aria-pressed="true">
+            <strong>Pine Hollow</strong>
+            <span>Walk a photoreal forest clearing</span>
+          </button>
+          <button class="world-card" data-world="splat" type="button" aria-pressed="false">
+            <strong>Painted Room</strong>
+            <span>Fly through a captured room (Gaussian splats)</span>
+          </button>
+        </div>
+        <div class="progress" aria-hidden="true"><div id="progress-fill"></div></div>
+        <p id="loading-status" class="status">Preparing the clearing...</p>
+        <div class="loading-actions">
+          <button id="btn-start" class="primary-btn" type="button" disabled>Enter the world</button>
+          <button id="btn-settings-from-loading" class="ghost-btn" type="button">Narrator settings</button>
+        </div>
+        <p class="fineprint">
+          WASD to move, mouse to look. The optional narrator talks to a local OpenAI-compatible endpoint (default
+          <code>http://localhost:8000/v1</code>). Everything works without it.
+        </p>
+      </div>
+    </section>
+
+    <section id="pause" class="overlay hidden" aria-label="Menu">
+      <div class="panel">
+        <h2>Paused</h2>
+        <div class="row">
+          <button id="btn-resume" class="primary-btn" type="button">Resume</button>
+          <button id="btn-reset-pov" class="ghost-btn" type="button">Reset to spawn</button>
+        </div>
+        <h3>World</h3>
+        <div class="world-picker" role="radiogroup" aria-label="Choose a world">
+          <button class="world-card" data-world="clearing" type="button" aria-pressed="false">
+            <strong>Pine Hollow</strong>
+            <span>Mesh + PBR + dynamic sun and shadows</span>
+          </button>
+          <button class="world-card" data-world="splat" type="button" aria-pressed="false">
+            <strong>Painted Room</strong>
+            <span>Gaussian splat capture (fly mode)</span>
+          </button>
+        </div>
+        <h3>Quality</h3>
+        <div class="segmented" id="pause-quality" role="group" aria-label="Quality preset">
+          <button data-quality="low" type="button">Low</button>
+          <button data-quality="medium" type="button">Medium</button>
+          <button data-quality="high" type="button">High</button>
+        </div>
+        <h3>Local narrator (optional)</h3>
+        <div id="settings-panel"></div>
+        <h3>Controls</h3>
+        <ul class="controls-list">
+          <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move, <kbd>Shift</kbd> sprint, <kbd>Space</kbd> jump / rise, <kbd>C</kbd> crouch / descend</li>
+          <li><kbd>G</kbd> guide: describe what you are looking at</li>
+          <li><kbd>F</kbd> flavor: one ambient line</li>
+          <li><kbd>T</kbd> chat with the narrator, <kbd>Q</kbd> cycle quality, <kbd>`</kbd> performance overlay</li>
+        </ul>
+        <p class="fineprint">
+          Assets: Poly Haven (CC0), optimized with gltf-transform. Splat scene: Spark example assets. Rendering:
+          three.js + Spark.
+        </p>
+      </div>
+    </section>
+
+    <aside id="chat" class="hidden" aria-label="Narrator chat">
+      <header>
+        <strong>Ask the narrator</strong>
+        <button id="btn-chat-close" type="button" aria-label="Close chat">Close</button>
+      </header>
+      <div id="chat-log" role="log" aria-live="polite"></div>
+      <form id="chat-form">
+        <input id="chat-input" type="text" maxlength="500" autocomplete="off" placeholder="What is burning over there?" />
+        <button type="submit">Send</button>
+      </form>
+    </aside>
+
+    <div id="debug" class="hidden" aria-hidden="true"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
