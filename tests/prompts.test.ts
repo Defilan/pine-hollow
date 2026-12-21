@@ -135,6 +135,8 @@ describe('quality presets', () => {
     expect(low.godRays).toBe(false)
     expect(low.density).toBeLessThan(medium.density)
     expect(medium.density).toBeLessThan(high.density)
+    expect(low.faunaDensity).toBeLessThan(medium.faunaDensity)
+    expect(medium.faunaDensity).toBeLessThanOrEqual(high.faunaDensity)
     expect(low.splatMaxStdDev).toBeLessThanOrEqual(medium.splatMaxStdDev)
   })
 

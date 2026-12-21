@@ -14,6 +14,7 @@ import {
 } from './terrainMath'
 import { createGrassMaterial, createGrassTuftGeometry } from './Grass'
 import type { OccluderSpec } from './Occluders'
+import type { Perch } from './faunaMath'
 
 export interface PropModelSources {
   tree: GLTF
@@ -35,6 +36,8 @@ export interface PropSet {
   scalable: Array<{ mesh: THREE.InstancedMesh; full: number }>
   /** Trunk/canopy specs for the god-ray silhouette scene. */
   occluders: OccluderSpec[]
+  /** Perches songbirds use, kept on hero trunks, boulders and the fallen log. */
+  perches: Perch[]
   applyDensity(fraction: number): void
 }
 
@@ -440,6 +443,50 @@ export function buildProps(models: PropModelSources): PropSet {
     scalable.push({ mesh: grass, full: grassSpots.length })
   }
 
+  // Songbird perches sit on the clearing's bigger silhouettes, high enough
+  // that the birds read above eye level without vanishing into the canopy.
+  const perches: Perch[] = []
+  let perchId = 0
+  for (const p of heroTreePlacements) {
+    const toward = Math.atan2(-p.z, -p.x)
+    const heightScale = p.scale / 0.46
+    for (const [height, offset, lean] of [
+      [3.1, 1.2, 0.5],
+      [5.3, 1.7, -0.55],
+    ] as const) {
+      const a = toward + lean
+      const x = p.x + Math.cos(a) * offset
+      const z = p.z + Math.sin(a) * offset
+      perches.push({ id: perchId++, x, y: terrainHeight(x, z) + height * heightScale, z, kind: 'branch' })
+    }
+  }
+  for (const p of heroFirPlacements) {
+    perches.push({
+      id: perchId++,
+      x: p.x,
+      y: terrainHeight(p.x, p.z) + 2.7 * p.scale,
+      z: p.z,
+      kind: 'branch',
+    })
+  }
+  for (const p of boulderPlacements) {
+    if (p.scale < 0.6) continue
+    perches.push({
+      id: perchId++,
+      x: p.x,
+      y: terrainHeight(p.x, p.z) + 1.0 * p.scale,
+      z: p.z,
+      kind: 'rock',
+    })
+  }
+  perches.push({
+    id: perchId++,
+    x: FALLEN_LOG.x,
+    y: terrainHeight(FALLEN_LOG.x, FALLEN_LOG.z) + 1.15,
+    z: FALLEN_LOG.z,
+    kind: 'log',
+  })
+
   const occluders: OccluderSpec[] = [
     ...heroTreePlacements.map((p) => ({ x: p.x, z: p.z, scale: p.scale, kind: 'tree' as const })),
     ...outerTrees.map((p) => ({ x: p.x, z: p.z, scale: p.scale, kind: 'tree' as const })),
@@ -452,6 +499,7 @@ export function buildProps(models: PropModelSources): PropSet {
     colliders,
     scalable,
     occluders,
+    perches,
     applyDensity(fraction: number): void {
       for (const entry of scalable) entry.mesh.count = Math.max(1, Math.round(entry.full * fraction))
     },

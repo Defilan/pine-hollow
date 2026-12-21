@@ -25,6 +25,7 @@ import {
   type AudioSettings,
 } from '../audio/config'
 import type { AudioDebugState, PlayerSnapshot } from '../audio/types'
+import type { FaunaState } from '../world/World'
 import { UILayer } from '../ui/UILayer'
 import { nearbyLandmarks, resolveLookTarget } from '../world/landmarks'
 import { createPineClearingWorld } from '../world/pineClearing'
@@ -61,6 +62,7 @@ export interface AppDebugBridge {
   sendChat(text: string): void
   isChatOpen(): boolean
   getAudioState(): AudioDebugState
+  getFaunaState(): FaunaState | null
   /** Test helper: move the player to an XZ position and look angles. */
   setPose(pose: { x?: number; z?: number; y?: number; yaw?: number; pitch?: number }): void
 }
@@ -800,7 +802,7 @@ export class App {
     const cam = this.camera
     cam.getWorldDirection(this.listenerForward)
     this.audio.setListener(cam.position, this.listenerForward, UP)
-    if (this.state === 'playing' && this.world?.drainAudioEvents) {
+    if (this.world?.drainAudioEvents) {
       for (const event of this.world.drainAudioEvents()) this.audio.handleEvent(event)
     }
   }
@@ -900,6 +902,7 @@ export class App {
         state.level = this.audio.getLevel()
         return state
       },
+      getFaunaState: () => this.world?.getFaunaState?.() ?? null,
       setPose: (pose) => {
         const p = this.player
         if (!p) return

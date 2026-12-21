@@ -14,6 +14,8 @@ export interface QualitySettings {
   aa: 'fxaa' | 'smaa'
   /** Fraction of scatter instances that are shown. */
   density: number
+  /** Fraction of wildlife shown (birds, butterflies, squirrels); 1 keeps all. */
+  faunaDensity: number
   dust: boolean
   /** SparkRenderer.maxStdDev (lower is faster). */
   splatMaxStdDev: number
@@ -33,6 +35,7 @@ export const QUALITY_PRESETS: Record<QualityPreset, QualitySettings> = {
     bloom: false,
     aa: 'fxaa',
     density: 0.45,
+    faunaDensity: 0.5,
     dust: false,
     splatMaxStdDev: Math.sqrt(5),
     splatLodScale: 0.6,
@@ -48,6 +51,7 @@ export const QUALITY_PRESETS: Record<QualityPreset, QualitySettings> = {
     bloom: true,
     aa: 'smaa',
     density: 0.75,
+    faunaDensity: 0.8,
     dust: true,
     splatMaxStdDev: Math.sqrt(8),
     splatLodScale: 1,
@@ -63,6 +67,7 @@ export const QUALITY_PRESETS: Record<QualityPreset, QualitySettings> = {
     bloom: true,
     aa: 'smaa',
     density: 1,
+    faunaDensity: 1,
     dust: true,
     splatMaxStdDev: Math.sqrt(8),
     splatLodScale: 1.25,

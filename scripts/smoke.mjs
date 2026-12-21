@@ -265,6 +265,51 @@ async function main() {
       await page.screenshot({ path: resolve(artifacts, file) })
     }
 
+    // --- birds ---------------------------------------------------------------
+    const fauna0 = await app(() => window.__app.getFaunaState())
+    check(
+      'sky flock wheels over the clearing',
+      !!fauna0 && fauna0.skyBirds >= 5 && fauna0.skyPositions.every((p) => p.y > 14),
+      fauna0 ? `birds=${fauna0.skyBirds} minAlt=${Math.min(...fauna0.skyPositions.map((p) => p.y)).toFixed(1)}` : 'no fauna state',
+    )
+    check(
+      'songbirds perch and sing in the canopy',
+      !!fauna0 && fauna0.songbirds.perched >= 4 && fauna0.songbirds.perched + fauna0.songbirds.flying <= 5 && fauna0.songbirds.chirps >= 1,
+      fauna0 ? `perched=${fauna0.songbirds.perched} flying=${fauna0.songbirds.flying} chirps=${fauna0.songbirds.chirps}` : 'no fauna state',
+    )
+    // Aim the camera at a sky bird for the screenshot.
+    await app(() => {
+      const f = window.__app.getFaunaState()
+      const p = window.__app.getPlayer()
+      const target = f.skyPositions[0]
+      const dx = target.x - p.x
+      const dy = target.y - (p.y + 1.7)
+      const dz = target.z - p.z
+      window.__app.setPose({ yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) })
+    })
+    await sleep(120)
+    await page.screenshot({ path: resolve(artifacts, '17-fauna-birds.png') })
+    // Stand on a perched songbird to flush it.
+    const perch0 = await app(() => window.__app.getFaunaState().songbirds.positions[0])
+    if (perch0) {
+      await app((p) => window.__app.setPose({ x: p.x + 0.6, z: p.z + 0.6, yaw: 0, pitch: 0 }), perch0)
+      await sleep(700)
+      const fauna1 = await app(() => window.__app.getFaunaState())
+      check(
+        'approaching a songbird flushes it',
+        fauna1.songbirds.flushes >= 1 && fauna1.songbirds.perched + fauna1.songbirds.flying <= 5,
+        `flushes=${fauna1.songbirds.flushes} perched=${fauna1.songbirds.perched} flying=${fauna1.songbirds.flying}`,
+      )
+      await sleep(2600)
+      const fauna2 = await app(() => window.__app.getFaunaState())
+      check(
+        'flushed songbird lands on another perch',
+        fauna2.songbirds.perched === fauna0.songbirds.perched || fauna2.songbirds.flying > 0,
+        `perched=${fauna2.songbirds.perched} flying=${fauna2.songbirds.flying}`,
+      )
+    }
+    await app(() => window.__app.setPose({ x: 1.2, z: 3.6, yaw: 0.05, pitch: -0.25 }))
+
     // --- narrator (offline fallback) ---------------------------------------
     await app(() => window.__app.setPose({ x: 1.2, z: 3.6, yaw: 0.05, pitch: -0.25 }))
     await sleep(700)

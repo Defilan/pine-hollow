@@ -1,11 +1,11 @@
 import * as THREE from 'three'
 import type { WorldLoadContext } from '../World'
-import type { SpawnPose, World } from '../World'
+import type { FaunaState, SpawnPose, World } from '../World'
 import type { QualitySettings } from '../../core/Quality'
 import type { CircleCollider } from '../../controls/controllerMath'
 import type { GodRaysConfig } from '../../core/PostFX'
 import type { WorldBrief } from '../../llm/prompts'
-import { clamp } from '../../util/math'
+import { clamp, mulberry32 } from '../../util/math'
 import { Terrain } from './Terrain'
 import { SkyLighting } from './SkyLighting'
 import { buildProps, disposeProps, PROP_BOUNDS_RADIUS, type PropModelSources, type PropSet } from './Props'
@@ -15,7 +15,12 @@ import { GodRayOccluders } from './Occluders'
 import { windUniforms } from './wind'
 import { CAMPFIRE, SPAWN, pathMask, terrainHeight } from './terrainMath'
 import { PINE_HOLLOW_AMBIENT, PINE_HOLLOW_LANDMARKS, PINE_HOLLOW_SUMMARY } from './landmarks'
-import type { WorldAmbientAudio } from '../../audio/types'
+import type { PlayerSnapshot, WorldAmbientAudio, WorldAudioEvent } from '../../audio/types'
+import { SkyFlock, Songbirds } from './Birds'
+import { faunaTime } from './faunaGeometry'
+
+const IDLE_PLAYER: PlayerSnapshot = { x: 0, y: 0, z: 0, vx: 0, vz: 0, speed: 0, crouched: false, onGround: true }
+const MAX_PENDING_EVENTS = 48
 
 const HDRI_URL = '/assets/hdri/qwantani_puresky_2k.hdr'
 const TEX = '/assets/textures'
@@ -67,6 +72,9 @@ export class PineClearingWorld implements World {
   private readonly occluders: GodRayOccluders
   private readonly textures: THREE.Texture[]
   private readonly godRays: GodRaysConfig
+  private readonly skyFlock: SkyFlock
+  private readonly songbirds: Songbirds
+  private readonly audioEvents: WorldAudioEvent[] = []
 
   constructor(parts: {
     scene: THREE.Scene
@@ -102,6 +110,14 @@ export class PineClearingWorld implements World {
       color: new THREE.Color(1.0, 0.72, 0.42),
       intensity: 0.15,
     }
+
+    const faunaRng = mulberry32(20261222)
+    this.skyFlock = new SkyFlock(faunaRng)
+    this.songbirds = new Songbirds(parts.props.perches, faunaRng, 1, (event) => {
+      if (this.audioEvents.length < MAX_PENDING_EVENTS) this.audioEvents.push(event)
+    })
+    this.scene.add(this.skyFlock.mesh)
+    for (const mesh of this.songbirds.meshes) this.scene.add(mesh)
   }
 
   getGodRays(): GodRaysConfig | null {
@@ -140,10 +156,32 @@ export class PineClearingWorld implements World {
     return pathMask(x, z) > 0.4 ? 'dirt' : 'grass'
   }
 
+  drainAudioEvents(): WorldAudioEvent[] {
+    if (this.audioEvents.length === 0) return []
+    return this.audioEvents.splice(0, this.audioEvents.length)
+  }
+
+  getFaunaState(): FaunaState {
+    const song = this.songbirds.getDebug()
+    return {
+      skyBirds: this.skyFlock.getPositions().length,
+      skyPositions: this.skyFlock.getPositions(),
+      songbirds: {
+        perched: song.perched,
+        flying: song.flying,
+        flushes: song.flushes,
+        chirps: song.chirps,
+        positions: song.perchedPositions,
+      },
+    }
+  }
+
   setQuality(quality: QualitySettings): void {
     this.sky.applyQuality(quality)
     this.props.applyDensity(quality.density)
     this.dust.setEnabled(quality.dust)
+    this.skyFlock.setDensity(quality.faunaDensity)
+    this.songbirds.setDensity(quality.faunaDensity)
   }
 
   setPixelRatio(ratio: number): void {
@@ -151,10 +189,14 @@ export class PineClearingWorld implements World {
     this.campfire.setPixelRatio(ratio)
   }
 
-  update(_dt: number, time: number, _camera: THREE.PerspectiveCamera): void {
+  update(dt: number, time: number, _camera: THREE.PerspectiveCamera, player?: PlayerSnapshot): void {
     windUniforms.uTime.value = time
+    faunaTime.value = time
     this.campfire.update(time)
     this.dust.update(time)
+    const snapshot = player ?? IDLE_PLAYER
+    if (dt > 0) this.skyFlock.update(dt)
+    this.songbirds.update(dt, snapshot)
   }
 
   dispose(): void {
@@ -162,11 +204,15 @@ export class PineClearingWorld implements World {
     this.scene.remove(this.props.root)
     this.scene.remove(this.campfire.group)
     this.scene.remove(this.dust.points)
+    this.scene.remove(this.skyFlock.mesh)
+    for (const mesh of this.songbirds.meshes) this.scene.remove(mesh)
     this.sky.dispose()
     this.terrain.dispose()
     disposeProps(this.props.root)
     this.campfire.dispose()
     this.dust.dispose()
+    this.skyFlock.dispose()
+    this.songbirds.dispose()
     this.occluders.dispose()
     for (const t of this.textures) t.dispose()
   }

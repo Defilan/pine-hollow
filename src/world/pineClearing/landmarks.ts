@@ -20,6 +20,7 @@ export const PINE_HOLLOW_LANDMARKS: Landmark[] = [
     ambient: [
       'Embers tick and settle inside the stone ring.',
       'The fire breathes warmth into the cool shade.',
+      'A distant songbird answers the crackle of the fire.',
     ],
   },
   {
@@ -34,10 +35,12 @@ export const PINE_HOLLOW_LANDMARKS: Landmark[] = [
       'A huge moss-covered trunk lies on its side at the eastern edge of the clearing.',
       'Its bark is furred with moss and pale lichen; ferns grow along its shaded underside.',
       'It fell long ago and the wood is soft but still solid.',
+      'Songbirds perch along the fallen trunk and the branches above it.',
     ],
     ambient: [
       'Moss and lichen fur the fallen trunk.',
       'The old log holds the shade and the damp.',
+      'A songbird calls from a branch above the log.',
     ],
   },
   {
@@ -72,6 +75,7 @@ export const PINE_HOLLOW_LANDMARKS: Landmark[] = [
     ambient: [
       'Sunlight pours through a gap in the canopy in slow gold shafts.',
       'Dust turns lazily in the warm beam.',
+      'Small birds flit between the sunlit branches.',
     ],
   },
   {
@@ -89,12 +93,13 @@ export const PINE_HOLLOW_LANDMARKS: Landmark[] = [
     ambient: [
       'Ferns crowd the shade, every frond a little out of step with its neighbours.',
       'The forest floor smells of wet earth and green stems.',
+      'Birdsong drifts down from the canopy overhead.',
     ],
   },
 ]
 
 export const PINE_HOLLOW_SUMMARY =
-  'A small forest clearing at golden hour. A dirt footpath leads from the southern trees past a campfire in a shallow hollow, a fallen trunk to the east and a low rock knoll to the north-west, with tall trees and ferns all around.'
+  'A small forest clearing at golden hour. A dirt footpath leads from the southern trees past a campfire in a shallow hollow, a fallen trunk to the east and a low rock knoll to the north-west, with tall trees and ferns all around. Rooks wheel high overhead and songbirds call from the branches.'
 
 export const PINE_HOLLOW_AMBIENT = [
   'Light gathers in the clearing as the afternoon turns gold.',

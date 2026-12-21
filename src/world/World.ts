@@ -17,6 +17,25 @@ export interface WorldLoadContext {
   onProgress: (fraction: number, label: string) => void
 }
 
+export interface Vec3Snapshot {
+  x: number
+  y: number
+  z: number
+}
+
+/** Wildlife positions and counters exposed on the debug bridge and smoke test. */
+export interface FaunaState {
+  skyBirds: number
+  skyPositions: Vec3Snapshot[]
+  songbirds: {
+    perched: number
+    flying: number
+    flushes: number
+    chirps: number
+    positions: Vec3Snapshot[]
+  }
+}
+
 export interface SpawnPose {
   x: number
   y: number
@@ -57,6 +76,8 @@ export interface World {
   surfaceAt?(x: number, z: number): SurfaceKind
   /** Positional one-shots emitted since the last call (fauna sounds). */
   drainAudioEvents?(): WorldAudioEvent[]
+  /** Wildlife snapshots for debugging and the smoke test; null when there is none. */
+  getFaunaState?(): FaunaState | null
   setQuality(quality: QualitySettings): void
   setPixelRatio?(ratio: number): void
   update(dt: number, time: number, camera: THREE.PerspectiveCamera, player?: PlayerSnapshot): void
