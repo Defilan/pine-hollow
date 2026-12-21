@@ -4,7 +4,7 @@ An explorable, photoreal 3D world that runs entirely in the browser, with an opt
 
 Two places to explore:
 
-- **Pine Hollow**: a forest clearing at golden hour, built from scanned Poly Haven assets with PBR materials, an HDRI sky matched to a dynamic sun, dynamic shadows, GTAO, screen-space volumetric light shafts, HDR bloom, a film-style colour grade, wind-driven foliage, drifting dust motes and a flickering campfire. You walk it in first person with collision against trees, rocks, the fallen log and the terrain.
+- **Pine Hollow**: a forest clearing at golden hour, built from scanned Poly Haven assets with PBR materials, an HDRI sky matched to a dynamic sun, dynamic shadows, GTAO, screen-space volumetric light shafts, HDR bloom, a film-style colour grade, wind-driven foliage, drifting dust motes and a flickering campfire. You walk it in first person with collision against trees, rocks, the fallen log and the terrain. A Web Audio soundscape (wind and birdsong beds, a positional crackling fire, surface-aware footsteps) starts when you enter; `M` or the HUD button mutes it and the pause menu sets master volume.
 - **Painted Room**: a captured bedroom rendered with Gaussian splatting through [Spark](https://sparkjs.dev), a second world you fly through with the same controls and the same post-processing.
 
 ```
@@ -27,6 +27,7 @@ Requires Node 20+ and a WebGL2 browser. Everything works offline once `node_modu
 | `G` | Guide: the narrator describes what you are looking at |
 | `F` | Ambient flavor line |
 | `T` | Chat with the narrator |
+| `M` | Mute or unmute all sound (also the HUD Sound button and the pause menu) |
 | `Q` | Cycle quality: low, medium, high |
 | `` ` `` | Performance overlay (fps, frame time, draw calls, triangles) |
 | `Esc` | Close chat, or open the pause menu (world switch, quality, narrator settings) |
@@ -87,7 +88,7 @@ index.html                 loading screen, HUD, pause menu, chat markup
 vite.config.ts             dev/preview servers, /llm proxy, vitest config
 assets.manifest.json       pinned source assets and their processing options
 scripts/
-  fetch-assets.mjs         downloads Poly Haven assets, optimizes models, splat download
+  fetch-assets.mjs         downloads Poly Haven assets, optimizes models, splat download, audio loops
   find-sun.mjs             measures the HDRI sun azimuth/elevation for sun.ts
   probe-framing.mjs        numeric screenshot probe used to tune sun alignment and splat framing
   inspect-models.mjs       prints triangles, materials and bounds of the optimized GLBs
@@ -104,6 +105,12 @@ src/
   controls/
     Input.ts               keyboard, pointer lock, drag-look fallback
     controllerMath.ts      pure kinematic controller (walk and fly), unit-tested
+  audio/
+    AudioEngine.ts         the single AudioContext: beds, HRTF emitters, one-shots, listener, master gain
+    synth.ts               pure-PCM procedural voices (chirps, footsteps, flutter, chatter, rustle, room tone)
+    config.ts              volume/mute settings precedence, master gain, stride and step pan helpers
+    catalog.ts             committed loop ids and URLs
+    types.ts               ambience specs, world audio events, player snapshot
   llm/
     LlmClient.ts           OpenAI-compatible client, SSE streaming, error mapping
     sse.ts                 incremental Server-Sent Events parser
@@ -134,13 +141,15 @@ public/assets/             committed optimized assets + ATTRIBUTION.md
 - **Foliage**: scanned Poly Haven foliage is converted from blended transparency to alpha-tested cutouts (depth writes, no sorting artifacts, threshold 0.15 so thin leaflets survive the mip average at a distance), gets a per-material wind sway in the vertex shader, and is instanced. Hero trees (jacaranda, about 8 m at the placed scale) and fir clumps (about 8 m) cast shadows; the outer ring uses decimated LODs with 512 px textures and does not cast. Model transforms are baked once per template after dequantizing meshopt's normalized integer attributes, and multi-plant files (three firs in a row, four ferns in a grid) are recentred on their combined bounds so placements spin around the clump. Grass is a procedural 36-triangle tuft geometry with up-facing normals, instanced a couple of thousand times.
 - **Splat room**: Spark renders into the same composer. The world lazily imports Spark (so the clearing loads without its 2.7 MB script), loads `room.spz` from `public/assets` (HEAD-checked first, falling back to the hosted copy), normalizes the capture with `quaternion.set(1,0,0,0)` and `scale 0.5`, derives the spawn and fly bounds from the capture's bounding box, and exposes `maxStdDev` / `lodScale` to the quality presets. Never issue a Range request against the splat URL: it caches a partial body and the full fetch later fails to decompress (`corrupt deflate stream`).
 - **World switching**: each world disposes its geometries, materials, textures and GPU targets. Both worlds share one camera, controller, composer and UI.
+- **Audio**: one `AudioContext` per page, created synchronously inside the user's Start/Resume click (with a pointerdown fallback) because browsers keep new contexts suspended until a gesture. The graph is `voices -> master gain -> compressor -> analyser -> destination`; the analyser gives the smoke test a real output level and drops to zero when muted. `AudioContext.suspend()` runs while the tab is hidden and `resume()` when it returns; the pause menu ducks the master gain to 0.3 instead of suspending so the volume slider still gives feedback. Continuous beds (`birds-forest`, `wind-pines`) are decoded CC0 loops under `public/assets/audio`; the campfire is the `campfire` loop through an HRTF `PannerNode` with the inverse distance model; everything else (songbird chirps, footstep dirt/grass, landing thud, wing flutter, squirrel chatter, leaf rustle, the Painted Room tone) is procedural PCM rendered once into buffers. Listener pose follows the camera each frame through the `positionX/Y/Z` and `forwardX/Y/Z` AudioParams. Footsteps use a stride accumulator over distance travelled (0.78 m walk, 1.05 m sprint, 0.60 m crouch), pick dirt on the path (`pathMask > 0.4`) and grass elsewhere, and stay silent when airborne or sliding against a collider. The Painted Room plays only a quiet synthesised room tone. A missing or undecodable clip logs one warning and stays silent; nothing blocks rendering.
 
 ## Assets and the asset pipeline
 
 All optimized assets are committed under `public/assets` (about 38 MB total) so the app runs without any setup step.
 
 ```bash
-npm run fetch-assets                        # models, textures and HDRI from assets.manifest.json
+npm run fetch-assets                        # models, textures, HDRI and audio from assets.manifest.json
+npm run fetch-assets -- --only=audio        # only the CC0 ambience loops
 npm run fetch-assets -- --with-splats       # also download room.spz (~7.8 MB)
 node scripts/find-sun.mjs public/assets/hdri/qwantani_puresky_2k.hdr
 ```
@@ -156,6 +165,9 @@ node scripts/find-sun.mjs public/assets/hdri/qwantani_puresky_2k.hdr
 | `fern_02`, `nettle_plant`, `periwinkle_plant` | Poly Haven, CC0 | instanced understory | 0.1, 0.2, 0.3 MB |
 | `forrest_ground_01` (2k), `stony_dirt_path` (1k) | Poly Haven, CC0 | terrain albedo, normal, ARM | 4.6 + 1.1 MB WebP |
 | `room.spz` (500k splats) | World Labs Marble scene distributed with Spark example assets (`painted_bedroom.spz`) | Painted Room world | 7.8 MB |
+| `birds_forest.mp3` (27 s loop) | Freesound, Magnesus, CC0 (https://freesound.org/people/Magnesus/sounds/723913/) | forest birdsong bed | 0.6 MB |
+| `wind_pines.mp3` (90 s loop) | Freesound, petebuchwald, CC0 (https://freesound.org/people/petebuchwald/sounds/288899/) | wind bed | 2.1 MB |
+| `campfire.mp3` (13 s loop) | Freesound, Nox_Sound, CC0 (https://freesound.org/people/Nox_Sound/sounds/558967/) | positional campfire emitter | 0.4 MB |
 
 `public/assets/ATTRIBUTION.md` is generated with the same credits. The Spark example asset repository does not state a license per splat file; replace `room.spz` with your own capture before redistributing. Any `.spz`, `.ply`, `.sog` or `.ksplat` capture can be swapped in with `?splat=<url>` or by editing `assets.manifest.json` and `ROOM_CONFIG` in `src/world/splatRoom/index.ts`.
 
@@ -178,10 +190,13 @@ On an Apple M-series laptop the smoke run reported 60 fps (16.7 ms frames) in bo
 - The Painted Room has baked lighting and no geometry collision; the camera is clamped to a sphere inside the room.
 - Splat framing (`ROOM_CONFIG`) is tuned for `room.spz`; a different capture needs its own spawn fraction and bounds, found with `node scripts/probe-framing.mjs room-grid` and a yaw sweep around candidate positions. The room's fly range is intentionally small because the capture is only solid near the spawn.
 - The clearing is a single hand-composed area; new areas implement the `World` interface.
+- Audio needs one click/keypress to start (browser autoplay policy); the Enter button is that gesture. Headless browsers without an audio device still run the graph; the smoke test verifies the analyser level.
+- The wind recording includes distant birds, so the two clearing beds overlap in content.
 - Screenshots are checked numerically (exposure, clipped area, contrast, sun position) rather than compared against reference images.
 
 ## Credits
 
 - Rendering: [three.js](https://threejs.org) (MIT), [Spark](https://sparkjs.dev) by World Labs and contributors (MIT).
 - Assets: [Poly Haven](https://polyhaven.com) (CC0). The Painted Room capture is the `painted_bedroom.spz` scene distributed with Spark's example assets.
+- Audio loops (Freesound, CC0): "Forest birds - ambient seamless loop" by Magnesus (sounds/723913), "Rocky Mountain Outdoors: wind and birds" by petebuchwald (sounds/288899), "Ambiance_Campfire_Loop_Stereo.wav" by Nox_Sound (sounds/558967). Full credits in `public/assets/ATTRIBUTION.md`.
 - Splat framing and sun alignment were tuned with the numeric probe in `scripts/probe-framing.mjs`.

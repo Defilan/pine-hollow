@@ -16,6 +16,15 @@ import { LlmClient, type ChatMessage } from '../llm/LlmClient'
 import { Narrator, type NarratorCallbacks, type NarratorStatus } from '../llm/Narrator'
 import { loadLlmConfig, saveLlmConfig } from '../llm/config'
 import type { WorldBrief } from '../llm/prompts'
+import { AudioEngine } from '../audio/AudioEngine'
+import {
+  clampVolume,
+  loadAudioSettings,
+  saveAudioSettings,
+  strideForSpeed,
+  type AudioSettings,
+} from '../audio/config'
+import type { AudioDebugState, PlayerSnapshot } from '../audio/types'
 import { UILayer } from '../ui/UILayer'
 import { nearbyLandmarks, resolveLookTarget } from '../world/landmarks'
 import { createPineClearingWorld } from '../world/pineClearing'
@@ -51,11 +60,13 @@ export interface AppDebugBridge {
   flavor(): void
   sendChat(text: string): void
   isChatOpen(): boolean
+  getAudioState(): AudioDebugState
   /** Test helper: move the player to an XZ position and look angles. */
   setPose(pose: { x?: number; z?: number; y?: number; yaw?: number; pitch?: number }): void
 }
 
 const WORLD_TITLES: Record<WorldId, string> = { clearing: 'Pine Hollow', splat: 'Painted Room' }
+const UP = { x: 0, y: 1, z: 0 }
 
 export class App {
   private readonly canvas: HTMLCanvasElement
@@ -92,10 +103,22 @@ export class App {
   private readonly reducedMotion: boolean
   private readonly lookScratch = new THREE.Vector3()
 
+  private readonly audio: AudioEngine
+  private audioSettings: AudioSettings
+  private readonly listenerForward = new THREE.Vector3()
+  private readonly playerSnapshot: PlayerSnapshot = { x: 0, y: 0, z: 0, vx: 0, vz: 0, speed: 0, crouched: false, onGround: true }
+  private stepAccumulator = 0
+  private lastFootX = 0
+  private lastFootZ = 0
+  private wasGrounded = true
+  private prevVy = 0
+
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas
     this.ui = new UILayer()
     this.reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    this.audioSettings = loadAudioSettings({ search: window.location.search, storage: window.localStorage })
+    this.audio = new AudioEngine(this.audioSettings)
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -138,6 +161,8 @@ export class App {
     window.addEventListener('resize', () => this.handleResize())
     document.addEventListener('visibilitychange', () => {
       this.lastFrame = 0
+      if (document.hidden) this.audio.suspend()
+      else if (this.state === 'playing') this.audio.resume()
     })
 
     this.ui.menu.settings.setValues({
@@ -145,6 +170,7 @@ export class App {
       model: this.client.configuredModel,
       apiKey: this.currentApiKey(),
     })
+    this.syncAudioUi()
 
     // Load the first world and probe the narrator in parallel.
     void this.narrator.probe().then((status) => this.onNarratorStatus(status))
@@ -180,6 +206,9 @@ export class App {
     ui.hud.onQualityChange = (preset) => this.setQuality(preset)
     ui.hud.onOpenChat = () => this.toggleChat(true)
     ui.hud.onOpenMenu = () => this.pause()
+    ui.hud.onAudioToggle = () => this.toggleAudioMute()
+    ui.menu.onAudioVolume = (volume) => this.setAudioVolume(volume)
+    ui.menu.onAudioMute = () => this.toggleAudioMute()
 
     ui.chat.onOpen = () => {
       this.input.enabled = false
@@ -245,7 +274,11 @@ export class App {
     }
 
     this.canvas.addEventListener('click', () => {
-      if (this.state === 'playing' && !this.input.isLocked && !this.ui.chat.isOpen()) void this.input.requestLock()
+      if (this.state === 'playing' && !this.input.isLocked && !this.ui.chat.isOpen()) {
+        // Pointer-lock fallback: also a user gesture that can unlock audio.
+        void this.audio.unlock()
+        void this.input.requestLock()
+      }
     })
 
     window.addEventListener('keydown', (e) => {
@@ -282,10 +315,37 @@ export class App {
         case 'KeyQ':
           this.setQuality(nextPreset(this.quality.preset))
           break
+        case 'KeyM':
+          this.toggleAudioMute()
+          break
         default:
           break
       }
     })
+  }
+
+  // ------------------------------------------------------------------ audio
+
+  private syncAudioUi(): void {
+    const state = { muted: this.audioSettings.muted, volume: this.audioSettings.volume }
+    this.ui.hud.setAudio(state)
+    this.ui.menu.setAudio(state)
+  }
+
+  private updateAudioSettings(next: AudioSettings): void {
+    this.audioSettings = { volume: clampVolume(next.volume), muted: !!next.muted }
+    saveAudioSettings(window.localStorage, this.audioSettings)
+    this.audio.applySettings(this.audioSettings)
+    this.syncAudioUi()
+  }
+
+  private toggleAudioMute(): void {
+    this.updateAudioSettings({ ...this.audioSettings, muted: !this.audioSettings.muted })
+    this.ui.hud.toast(this.audioSettings.muted ? 'Sound muted' : 'Sound on', 1600)
+  }
+
+  private setAudioVolume(volume: number): void {
+    this.updateAudioSettings({ ...this.audioSettings, volume })
   }
 
   private onMenuDismissed(): void {
@@ -425,6 +485,7 @@ export class App {
     this.narrator.resetAmbientMemory()
     this.applyResolution()
     this.configurePost()
+    this.audio.setAmbient(world.getAmbientAudio?.() ?? null)
     this.spawnPlayer()
     document.body.dataset.world = world.id
     document.body.dataset.ready = 'true'
@@ -445,6 +506,11 @@ export class App {
       boundsRadius: this.world.boundsRadius,
       boundsCenterY: this.world.boundsCenterY,
     }
+    this.stepAccumulator = 0
+    this.lastFootX = s.x
+    this.lastFootZ = s.z
+    this.wasGrounded = true
+    this.prevVy = 0
     this.syncCamera(0)
   }
 
@@ -452,6 +518,8 @@ export class App {
 
   private startFromLoading(): void {
     if (!this.world) return
+    // Still inside the button's gesture: create and resume the AudioContext here.
+    void this.audio.unlock()
     this.ui.loading.hide()
     this.enterPlaying()
     void this.input.requestLock()
@@ -465,6 +533,8 @@ export class App {
     this.ui.hud.scheduleHintFade(14000)
     this.input.enabled = !this.ui.chat.isOpen()
     this.input.clear()
+    this.audio.setDucked(false)
+    this.audio.resume()
     document.body.dataset.state = 'playing'
   }
 
@@ -473,6 +543,8 @@ export class App {
     this.state = 'paused'
     this.input.enabled = false
     this.input.exitLock()
+    // Duck (not suspend) so the menu's volume slider still gives feedback.
+    this.audio.setDucked(true)
     this.ui.menu.setWorld(this.worldId ?? this.pendingWorldId)
     this.ui.menu.setQuality(this.quality.preset)
     this.ui.menu.show()
@@ -488,6 +560,7 @@ export class App {
       return
     }
     this.ui.loading.hide()
+    void this.audio.unlock()
     this.enterPlaying()
     void this.input.requestLock()
   }
@@ -649,7 +722,12 @@ export class App {
       const look = this.input.consumeLook()
       if (look.dx !== 0 || look.dy !== 0) applyLook(this.player, look.dx, look.dy)
       const move = this.input.poll()
+      this.prevVy = this.player.velocity.y
       stepPlayer(this.player, move, dt, this.moveEnv)
+      // Audio events are drained after world.update and before rendering;
+      // footsteps derive from distance travelled, not wall time, so sliding
+      // against a collider stays silent.
+      this.updateFootsteps()
       this.syncCamera(dt)
       this.maybeAmbient(dt)
     } else {
@@ -660,11 +738,71 @@ export class App {
 
     this.renderer.info.reset()
     if (this.world) {
-      this.world.update(this.state === 'playing' ? dt : Math.min(dt, 0.033), this.time, this.camera)
+      const p = this.player
+      if (p) {
+        const snap = this.playerSnapshot
+        snap.x = p.position.x
+        snap.y = p.position.y
+        snap.z = p.position.z
+        snap.vx = p.velocity.x
+        snap.vz = p.velocity.z
+        snap.speed = Math.hypot(p.velocity.x, p.velocity.z)
+        snap.crouched = p.crouching
+        snap.onGround = p.onGround
+      }
+      this.world.update(this.state === 'playing' ? dt : Math.min(dt, 0.033), this.time, this.camera, this.playerSnapshot)
+      this.syncAudio()
       this.postfx.render(this.time, dt)
     }
 
     this.updateStats(rawDt, now)
+  }
+
+  private updateFootsteps(): void {
+    const p = this.player
+    const world = this.world
+    if (!p || !world || world.moveMode !== 'walk') return
+    if (!p.onGround) {
+      this.stepAccumulator = 0
+      this.lastFootX = p.position.x
+      this.lastFootZ = p.position.z
+      this.wasGrounded = false
+      return
+    }
+    const dx = p.position.x - this.lastFootX
+    const dz = p.position.z - this.lastFootZ
+    this.lastFootX = p.position.x
+    this.lastFootZ = p.position.z
+    if (!this.wasGrounded) {
+      this.wasGrounded = true
+      const impact = Math.min(1, Math.max(0.2, -this.prevVy / 8))
+      this.audio.playLanding(world.surfaceAt?.(p.position.x, p.position.z) ?? 'grass', impact)
+      this.stepAccumulator = 0
+      return
+    }
+    const dist = Math.hypot(dx, dz)
+    if (dist > 2) {
+      // Teleport (setPose / respawn): no footfall for the jump.
+      this.stepAccumulator = 0
+      return
+    }
+    if (dist <= 0) return
+    const speed = Math.hypot(p.velocity.x, p.velocity.z)
+    this.stepAccumulator += dist
+    const stride = strideForSpeed(speed, p.crouching)
+    if (this.stepAccumulator >= stride) {
+      this.stepAccumulator -= stride
+      this.audio.playFootstep(world.surfaceAt?.(p.position.x, p.position.z) ?? 'grass', speed, p.crouching)
+    }
+  }
+
+  private syncAudio(): void {
+    const cam = this.camera
+    cam.getWorldDirection(this.listenerForward)
+    this.audio.setListener(cam.position, this.listenerForward, UP)
+    if (this.state === 'playing' && this.world?.drainAudioEvents) {
+      for (const event of this.world.drainAudioEvents()) this.audio.handleEvent(event)
+    }
   }
 
   private maybeAmbient(dt: number): void {
@@ -757,6 +895,11 @@ export class App {
         void this.sendChat(text)
       },
       isChatOpen: () => this.ui.chat.isOpen(),
+      getAudioState: () => {
+        const state = this.audio.getDebugState()
+        state.level = this.audio.getLevel()
+        return state
+      },
       setPose: (pose) => {
         const p = this.player
         if (!p) return

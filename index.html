@@ -17,6 +17,7 @@
           <span id="narrator-chip" class="chip" data-status="unknown" title="Local narrator status">Narrator: checking</span>
         </div>
         <div class="hud-group">
+          <button id="btn-audio" class="ghost-btn" type="button" title="Mute sound (M)" aria-pressed="false">Sound</button>
           <label class="sr-only" for="quality-select">Quality preset</label>
           <select id="quality-select">
             <option value="low">Low</option>
@@ -33,7 +34,7 @@
         <span id="caption-text"></span>
       </div>
       <div id="toast" class="hidden" role="status" aria-live="polite"></div>
-      <div id="hint">WASD move · Mouse look · Shift sprint · Space jump · C crouch · G guide · F flavor · T chat · Q quality · Esc menu</div>
+      <div id="hint">WASD move · Mouse look · Shift sprint · Space jump · C crouch · M mute · G guide · F flavor · T chat · Q quality · Esc menu</div>
     </div>
 
     <section id="loading" class="overlay">
@@ -88,6 +89,13 @@
           <button data-quality="medium" type="button">Medium</button>
           <button data-quality="high" type="button">High</button>
         </div>
+        <h3>Sound</h3>
+        <div class="audio-row">
+          <button id="audio-mute-toggle" class="ghost-btn" type="button" aria-pressed="false" title="Mute all sound">Sound: on</button>
+          <label class="sr-only" for="audio-volume">Master volume</label>
+          <input id="audio-volume" type="range" min="0" max="1" step="0.01" value="0.7" />
+          <span id="audio-volume-value" class="audio-value">70%</span>
+        </div>
         <h3>Local narrator (optional)</h3>
         <div id="settings-panel"></div>
         <h3>Controls</h3>
@@ -95,7 +103,7 @@
           <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move, <kbd>Shift</kbd> sprint, <kbd>Space</kbd> jump / rise, <kbd>C</kbd> crouch / descend</li>
           <li><kbd>G</kbd> guide: describe what you are looking at</li>
           <li><kbd>F</kbd> flavor: one ambient line</li>
-          <li><kbd>T</kbd> chat with the narrator, <kbd>Q</kbd> cycle quality, <kbd>`</kbd> performance overlay</li>
+          <li><kbd>M</kbd> mute sound, <kbd>T</kbd> chat with the narrator, <kbd>Q</kbd> cycle quality, <kbd>`</kbd> performance overlay</li>
         </ul>
         <p class="fineprint">
           Assets: Poly Haven (CC0), optimized with gltf-transform. Splat scene: Spark example assets. Rendering:

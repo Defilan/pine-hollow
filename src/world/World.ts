@@ -5,6 +5,7 @@ import type { QualitySettings } from '../core/Quality'
 import type { CircleCollider } from '../controls/controllerMath'
 import type { WorldBrief } from '../llm/prompts'
 import type { Landmark } from './landmarks'
+import type { PlayerSnapshot, SurfaceKind, WorldAmbientAudio, WorldAudioEvent } from '../audio/types'
 
 export type WorldId = 'clearing' | 'splat'
 
@@ -50,8 +51,14 @@ export interface World {
   getWorldBrief(location: string, nearby: string[]): WorldBrief
   /** Curated lines used when the local narrator is offline. */
   getAmbientLines(): string[]
+  /** Looping ambience beds and positional emitters for the audio engine. */
+  getAmbientAudio?(): WorldAmbientAudio | null
+  /** Surface under a walk position, used to pick footstep sounds. */
+  surfaceAt?(x: number, z: number): SurfaceKind
+  /** Positional one-shots emitted since the last call (fauna sounds). */
+  drainAudioEvents?(): WorldAudioEvent[]
   setQuality(quality: QualitySettings): void
   setPixelRatio?(ratio: number): void
-  update(dt: number, time: number, camera: THREE.PerspectiveCamera): void
+  update(dt: number, time: number, camera: THREE.PerspectiveCamera, player?: PlayerSnapshot): void
   dispose(): void
 }

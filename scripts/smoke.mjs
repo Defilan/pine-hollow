@@ -171,6 +171,15 @@ async function main() {
 
     const app = (fn, arg) => page.evaluate(fn, arg)
     const stats = () => app(() => window.__app.getStats())
+    const audioState = () => app(() => window.__app.getAudioState())
+    const avgLevel = async (samples = 6) => {
+      let sum = 0
+      for (let i = 0; i < samples; i++) {
+        await sleep(50)
+        sum += (await audioState()).level
+      }
+      return sum / samples
+    }
 
     // --- enter the world ----------------------------------------------------
     await page.click('#btn-start')
@@ -185,7 +194,20 @@ async function main() {
     )
     await page.screenshot({ path: resolve(artifacts, '02-clearing-spawn.png') })
 
+    // --- ambience on entering the world ------------------------------------
+    await sleep(1200)
+    const audio0 = await audioState()
+    check(
+      'entering the world starts ambient audio',
+      audio0.context === 'running' && audio0.ready && audio0.beds.includes('birds-forest') && audio0.beds.includes('wind-pines'),
+      `context=${audio0.context} ready=${audio0.ready} beds=${audio0.beds.join(',')}`,
+    )
+    check('campfire emitter is present', audio0.emitters.includes('campfire'), `emitters=${audio0.emitters.join(',')}`)
+    const level0 = await avgLevel()
+    check('clearing ambience is audible', level0 > 0.002, `mean level ${level0.toFixed(4)}`)
+
     // --- movement + ground follow ------------------------------------------
+    const stepsBefore = audio0.steps
     await page.keyboard.down('KeyW')
     await sleep(1000)
     await page.keyboard.up('KeyW')
@@ -196,6 +218,13 @@ async function main() {
     })
     const dist = Math.hypot(moved.p.x - initial.p.x, moved.p.z - initial.p.z)
     check('W moves the player', dist > 1.5, `moved ${dist.toFixed(2)} m`)
+    const stepsAfter = (await audioState()).steps
+    const expectedSteps = Math.round(dist / 0.78)
+    check(
+      'footsteps follow distance walked',
+      stepsAfter - stepsBefore >= 3 && Math.abs(stepsAfter - stepsBefore - expectedSteps) <= 2,
+      `steps=${stepsAfter - stepsBefore} expected≈${expectedSteps} for ${dist.toFixed(2)} m`,
+    )
     check('camera follows the ground after walking', Math.abs(moved.p.y - moved.g) < 0.03 && moved.p.onGround, `feet=${moved.p.y.toFixed(3)} ground=${moved.g.toFixed(3)}`)
 
     // sprint
@@ -271,17 +300,49 @@ async function main() {
     const clearStats = await stats()
     check('clearing reports frames', clearStats.fps > 0, `fps=${clearStats.fps} frame=${clearStats.frameMs}ms draws=${clearStats.draws} tris=${clearStats.triangles}`)
 
-    // --- pause menu ---------------------------------------------------------
+    // --- pause menu + audio controls ---------------------------------------
     await page.keyboard.press('Escape')
     await sleep(400)
     const paused = (await app(() => window.__app.getState())) === 'paused'
     check('Escape opens the pause menu', paused)
     await page.screenshot({ path: resolve(artifacts, '10-pause-menu.png') })
     if (paused) {
+      const ducked = await audioState()
+      check('audio ducks while paused', ducked.ducked && ducked.masterGain < 0.7, `masterGain=${ducked.masterGain.toFixed(2)}`)
+      await page.evaluate(() => {
+        const slider = document.querySelector('#audio-volume')
+        slider.value = '0.4'
+        slider.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await sleep(200)
+      const afterSlider = await audioState()
+      const stored = await page.evaluate(() => localStorage.getItem('pine-hollow.audio'))
+      check(
+        'volume slider updates audio and persists',
+        Math.abs(afterSlider.volume - 0.4) < 0.001 && !!stored && Math.abs(JSON.parse(stored).volume - 0.4) < 0.001,
+        `volume=${afterSlider.volume} stored=${stored}`,
+      )
+      await page.evaluate(() => {
+        const slider = document.querySelector('#audio-volume')
+        slider.value = '0.7'
+        slider.dispatchEvent(new Event('input', { bubbles: true }))
+      })
       await page.click('#btn-resume')
       await sleep(400)
       check('Resume returns to playing', (await app(() => window.__app.getState())) === 'playing')
+      const resumedAudio = await audioState()
+      check('audio unducks on resume', !resumedAudio.ducked && Math.abs(resumedAudio.masterGain - 0.7) < 0.001, `masterGain=${resumedAudio.masterGain.toFixed(2)}`)
     }
+    await page.keyboard.press('KeyM')
+    await sleep(450)
+    const mutedState = await audioState()
+    const mutedLevel = await avgLevel()
+    check('M mutes audio', mutedState.muted && mutedState.masterGain === 0 && mutedLevel < 0.0005, `muted=${mutedState.muted} level=${mutedLevel.toFixed(5)}`)
+    await page.keyboard.press('KeyM')
+    await sleep(450)
+    const unmutedState = await audioState()
+    const unmutedLevel = await avgLevel()
+    check('M unmutes audio', !unmutedState.muted && unmutedLevel > 0.001, `muted=${unmutedState.muted} level=${unmutedLevel.toFixed(4)}`)
 
     // --- splat world --------------------------------------------------------
     if (EXPECT_SPLAT) {
@@ -295,6 +356,12 @@ async function main() {
       check('splat world loads a capture', !!info && info.numSplats > 1000, info ? `splats=${info.numSplats} source=${info.source} radius=${info.boundsRadius.toFixed(2)}` : 'no splat info')
       const splatA = await app(() => window.__app.getCamera())
       await page.screenshot({ path: resolve(artifacts, '11-splat-spawn.png') })
+      const splatAudio = await audioState()
+      check(
+        'splat world switches to the room tone',
+        splatAudio.beds.length === 1 && splatAudio.beds[0] === 'room-tone' && splatAudio.emitters.length === 0,
+        `beds=${splatAudio.beds.join(',')} emitters=${splatAudio.emitters.join(',')}`,
+      )
       await page.keyboard.down('KeyW')
       await sleep(800)
       await page.keyboard.up('KeyW')
@@ -324,6 +391,13 @@ async function main() {
       await page.waitForFunction(() => document.body.dataset.state === 'playing' && document.body.dataset.world === 'clearing', undefined, { timeout: 120000 })
       await sleep(1000)
       check('switching back to the clearing works', (await app(() => window.__app.getWorldId())) === 'clearing')
+      await sleep(800)
+      const backAudio = await audioState()
+      check(
+        'clearing ambience returns after the switch',
+        backAudio.beds.includes('birds-forest') && backAudio.beds.includes('wind-pines') && backAudio.emitters.includes('campfire') && !backAudio.beds.includes('room-tone'),
+        `beds=${backAudio.beds.join(',')} emitters=${backAudio.emitters.join(',')}`,
+      )
     }
 
     const lastError = await app(() => window.__app.getLastError())

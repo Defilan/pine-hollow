@@ -2,7 +2,7 @@
 // gltf-transform and writes the results into public/assets. Optimized outputs
 // are committed, so this only needs to run when the manifest changes.
 //
-// Usage: node scripts/fetch-assets.mjs [--force] [--with-splats] [--only=models,textures,hdri,splats]
+// Usage: node scripts/fetch-assets.mjs [--force] [--with-splats] [--only=models,textures,hdri,splats,audio]
 
 import { execFileSync } from 'node:child_process'
 import { createWriteStream } from 'node:fs'
@@ -280,6 +280,23 @@ async function fetchSplats() {
   }
 }
 
+// --- audio ----------------------------------------------------------------
+
+async function fetchAudio() {
+  // Short ambient loops from Freesound's public preview CDN (CC0). They are
+  // small enough to commit directly under public/assets/audio.
+  for (const clip of manifest.audio ?? []) {
+    const outPath = join(outDir, clip.out)
+    if (!force && (await exists(outPath))) {
+      console.log(`audio ${clip.id}: up to date`)
+      continue
+    }
+    await download(clip.url, outPath)
+    const s = await stat(outPath)
+    console.log(`audio ${clip.id}: ${(s.size / 1e6).toFixed(2)} MB`)
+  }
+}
+
 // --- attribution ----------------------------------------------------------
 
 async function writeAttribution() {
@@ -302,6 +319,12 @@ async function writeAttribution() {
       (s) => `- \`${s.out.replace(/^splats\//, '')}\`: ${s.credit}. Local copy is served from /assets/${s.out}; without it the app falls back to ${s.url}.`,
     ),
     '',
+    '## Audio',
+    '',
+    ...(manifest.audio ?? []).map(
+      (clip) => `- \`${clip.out.replace(/^audio\//, '')}\`: "${clip.title}" by ${clip.author} (${clip.page}), ${clip.license}`,
+    ),
+    '',
     '## Rendering',
     '',
     '- three.js (MIT), Spark Gaussian splat renderer (MIT)',
@@ -315,5 +338,6 @@ if (want('models')) await fetchModels()
 if (want('textures')) await fetchTextures()
 if (want('hdri')) await fetchHdri()
 if (withSplats && want('splats')) await fetchSplats()
+if (want('audio')) await fetchAudio()
 await writeAttribution()
 console.log('done')

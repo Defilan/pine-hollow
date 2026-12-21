@@ -19,6 +19,7 @@ export class Hud {
   private readonly toastEl = must('toast')
   private readonly hint = must('hint')
   private readonly qualitySelect = must<HTMLSelectElement>('quality-select')
+  private readonly audioBtn = must<HTMLButtonElement>('btn-audio')
   private readonly debugEl = must('debug')
   private toastTimer = 0
   private hintTimer = 0
@@ -26,6 +27,7 @@ export class Hud {
   onQualityChange?: (preset: QualityPreset) => void
   onOpenChat?: () => void
   onOpenMenu?: () => void
+  onAudioToggle?: () => void
 
   constructor() {
     this.qualitySelect.addEventListener('change', () => {
@@ -34,6 +36,7 @@ export class Hud {
     })
     must('btn-chat').addEventListener('click', () => this.onOpenChat?.())
     must('btn-menu').addEventListener('click', () => this.onOpenMenu?.())
+    this.audioBtn.addEventListener('click', () => this.onAudioToggle?.())
   }
 
   show(): void {
@@ -50,6 +53,13 @@ export class Hud {
 
   setQuality(preset: QualityPreset): void {
     this.qualitySelect.value = preset
+  }
+
+  setAudio(state: { muted: boolean; volume: number }): void {
+    this.audioBtn.dataset.muted = String(state.muted)
+    this.audioBtn.setAttribute('aria-pressed', String(state.muted))
+    this.audioBtn.textContent = state.muted ? 'Sound off' : 'Sound'
+    this.audioBtn.title = state.muted ? 'Unmute sound (M)' : `Mute sound (M), volume ${Math.round(state.volume * 100)}%`
   }
 
   setNarratorStatus(status: NarratorStatus, detail?: string): void {

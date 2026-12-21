@@ -13,8 +13,9 @@ import { Campfire } from './Campfire'
 import { DustMotes } from './Dust'
 import { GodRayOccluders } from './Occluders'
 import { windUniforms } from './wind'
-import { CAMPFIRE, SPAWN, terrainHeight } from './terrainMath'
+import { CAMPFIRE, SPAWN, pathMask, terrainHeight } from './terrainMath'
 import { PINE_HOLLOW_AMBIENT, PINE_HOLLOW_LANDMARKS, PINE_HOLLOW_SUMMARY } from './landmarks'
+import type { WorldAmbientAudio } from '../../audio/types'
 
 const HDRI_URL = '/assets/hdri/qwantani_puresky_2k.hdr'
 const TEX = '/assets/textures'
@@ -113,6 +114,30 @@ export class PineClearingWorld implements World {
 
   getAmbientLines(): string[] {
     return PINE_HOLLOW_AMBIENT
+  }
+
+  getAmbientAudio(): WorldAmbientAudio {
+    return {
+      beds: [
+        { id: 'birds-forest', asset: 'birds-forest', gain: 0.55 },
+        { id: 'wind-pines', asset: 'wind-pines', gain: 0.45 },
+      ],
+      emitters: [
+        {
+          id: 'campfire',
+          asset: 'campfire',
+          position: { x: CAMPFIRE.x, y: terrainHeight(CAMPFIRE.x, CAMPFIRE.z) + 0.5, z: CAMPFIRE.z },
+          gain: 0.9,
+          refDistance: 1.6,
+          maxDistance: 18,
+          rolloffFactor: 1.6,
+        },
+      ],
+    }
+  }
+
+  surfaceAt(x: number, z: number): 'dirt' | 'grass' {
+    return pathMask(x, z) > 0.4 ? 'dirt' : 'grass'
   }
 
   setQuality(quality: QualitySettings): void {

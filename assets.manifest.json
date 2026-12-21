@@ -118,5 +118,34 @@
       "url": "https://storage.googleapis.com/forge-dev-public/painted_bedroom.spz",
       "credit": "Painted bedroom capture (World Labs Marble scene, distributed in the Spark example assets as painted-bedroom.spz)"
     }
+  ],
+  "audio": [
+    {
+      "id": "birds-forest",
+      "out": "audio/birds_forest.mp3",
+      "url": "https://cdn.freesound.org/previews/723/723913_2008500-hq.mp3",
+      "page": "https://freesound.org/people/Magnesus/sounds/723913/",
+      "title": "Forest birds - ambient seamless loop",
+      "author": "Magnesus",
+      "license": "CC0 1.0"
+    },
+    {
+      "id": "wind-pines",
+      "out": "audio/wind_pines.mp3",
+      "url": "https://cdn.freesound.org/previews/288/288899_2367139-hq.mp3",
+      "page": "https://freesound.org/people/petebuchwald/sounds/288899/",
+      "title": "Rocky Mountain Outdoors: wind and birds",
+      "author": "petebuchwald",
+      "license": "CC0 1.0"
+    },
+    {
+      "id": "campfire",
+      "out": "audio/campfire.mp3",
+      "url": "https://cdn.freesound.org/previews/558/558967_9250976-hq.mp3",
+      "page": "https://freesound.org/people/Nox_Sound/sounds/558967/",
+      "title": "Ambiance_Campfire_Loop_Stereo.wav",
+      "author": "Nox_Sound",
+      "license": "CC0 1.0"
+    }
   ]
 }

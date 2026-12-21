@@ -5,6 +5,7 @@ import type { QualitySettings } from '../../core/Quality'
 import type { GodRaysConfig } from '../../core/PostFX'
 import type { WorldBrief } from '../../llm/prompts'
 import { clamp } from '../../util/math'
+import type { WorldAmbientAudio } from '../../audio/types'
 
 const LOCAL_URL = '/assets/splats/room.spz'
 const REMOTE_URL = 'https://storage.googleapis.com/forge-dev-public/painted_bedroom.spz'
@@ -130,6 +131,12 @@ export class SplatRoomWorld implements World {
 
   getAmbientLines(): string[] {
     return ROOM_AMBIENT
+  }
+
+  getAmbientAudio(): WorldAmbientAudio {
+    // Only a quiet synthesised room tone: the capture is still and has no fire,
+    // wind or wildlife.
+    return { beds: [{ id: 'room-tone', asset: 'room-tone', gain: 0.15 }], emitters: [] }
   }
 
   setQuality(quality: QualitySettings): void {

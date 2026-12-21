@@ -8,12 +8,17 @@ export class PauseMenu {
   private readonly root = must('pause')
   private readonly cards = Array.from(this.root.querySelectorAll<HTMLButtonElement>('.world-card'))
   private readonly qualityButtons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('#pause-quality button'))
+  private readonly audioVolume = must<HTMLInputElement>('audio-volume')
+  private readonly audioValue = must('audio-volume-value')
+  private readonly audioMute = must<HTMLButtonElement>('audio-mute-toggle')
   readonly settings: SettingsPanel
 
   onResume?: () => void
   onResetPov?: () => void
   onSelectWorld?: (id: WorldId) => void
   onQuality?: (preset: QualityPreset) => void
+  onAudioVolume?: (volume: number) => void
+  onAudioMute?: () => void
 
   constructor() {
     must('btn-resume').addEventListener('click', () => this.onResume?.())
@@ -24,6 +29,11 @@ export class PauseMenu {
     for (const btn of this.qualityButtons) {
       btn.addEventListener('click', () => this.onQuality?.(btn.dataset.quality as QualityPreset))
     }
+    this.audioVolume.addEventListener('input', () => {
+      const volume = Number(this.audioVolume.value)
+      if (Number.isFinite(volume)) this.onAudioVolume?.(volume)
+    })
+    this.audioMute.addEventListener('click', () => this.onAudioMute?.())
     this.settings = new SettingsPanel(must('settings-panel'))
   }
 
@@ -49,5 +59,13 @@ export class PauseMenu {
 
   setQuality(preset: QualityPreset): void {
     for (const btn of this.qualityButtons) btn.classList.toggle('selected', btn.dataset.quality === preset)
+  }
+
+  setAudio(state: { muted: boolean; volume: number }): void {
+    this.audioVolume.value = String(state.volume)
+    this.audioValue.textContent = `${Math.round(state.volume * 100)}%`
+    this.audioMute.dataset.muted = String(state.muted)
+    this.audioMute.setAttribute('aria-pressed', String(state.muted))
+    this.audioMute.textContent = state.muted ? 'Sound: off' : 'Sound: on'
   }
 }

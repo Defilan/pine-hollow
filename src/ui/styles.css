@@ -238,6 +238,29 @@ code {
   align-items: center;
 }
 
+.audio-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.audio-row input[type='range'] {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.audio-value {
+  min-width: 3.2rem;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ghost-btn[data-muted='true'] {
+  color: var(--muted);
+  border-style: dashed;
+}
+
 .segmented {
   display: inline-flex;
   border: 1px solid var(--panel-border);
