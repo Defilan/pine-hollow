@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { mulberry32 } from '../../util/math'
 import { TERRAIN_SIZE, terrainHeight } from './terrainMath'
 
 export interface OccluderSpec {
@@ -11,9 +10,11 @@ export interface OccluderSpec {
 
 /**
  * Cheap black silhouette proxies for the god-ray occlusion mask: terrain, tree
- * trunks and canopy blobs. Rendered by GodRaysPass from the main camera over a
+ * trunks and fir cones. Rendered by GodRaysPass from the main camera over a
  * white background; ~40 instances keep the extra pass to a few thousand
- * triangles instead of re-rendering the full forest.
+ * triangles instead of re-rendering the full forest. Broadleaf canopies are
+ * left out on purpose: big round canopy proxies project as giant dark discs
+ * in the radial shaft blur, while trunks alone give clean vertical shafts.
  */
 export class GodRayOccluders {
   readonly scene: THREE.Scene
@@ -50,58 +51,44 @@ export class GodRayOccluders {
     const trunkGeo = new THREE.CylinderGeometry(0.26, 0.34, 1, 6)
     this.geometries.push(trunkGeo)
     const trunks = new THREE.InstancedMesh(trunkGeo, black, Math.max(1, trees.length))
-    // Canopy blobs: three overlapping spheres per broadleaf tree.
-    const blobGeo = new THREE.IcosahedronGeometry(1, 1)
-    this.geometries.push(blobGeo)
-    const blobs = new THREE.InstancedMesh(blobGeo, black, Math.max(1, trees.length * 3))
     const firGeo = new THREE.ConeGeometry(1, 1, 7)
     this.geometries.push(firGeo)
-    const firMeshes = new THREE.InstancedMesh(firGeo, black, Math.max(1, firs.length))
+    const firMeshes = new THREE.InstancedMesh(firGeo, black, Math.max(1, firs.length * 3))
 
     const m4 = new THREE.Matrix4()
     const q = new THREE.Quaternion()
     const p = new THREE.Vector3()
     const s = new THREE.Vector3()
-    const rng = mulberry32(555)
 
     let ti = 0
-    let bi = 0
     for (const spec of trees) {
       const gy = terrainHeight(spec.x, spec.z)
-      const h = 7.4 * spec.scale
+      // jacaranda_tree is about 18 m tall with a trunk about 1.8 m across.
+      const h = 18 * spec.scale
       p.set(spec.x, gy + h * 0.5, spec.z)
-      s.set(spec.scale, h, spec.scale)
+      s.set(spec.scale * 2.5, h * 0.55, spec.scale * 2.5)
       q.identity()
       m4.compose(p, q, s)
       trunks.setMatrixAt(ti++, m4)
-      for (let b = 0; b < 3; b++) {
-        const a = rng() * Math.PI * 2
-        const off = 1.25 * spec.scale
-        const r = (1.7 + rng() * 0.6) * spec.scale
-        p.set(spec.x + Math.cos(a) * off, gy + h * (0.68 + b * 0.12) + rng() * 0.4, spec.z + Math.sin(a) * off)
-        s.set(r, r * 0.82, r)
-        q.setFromEuler(new THREE.Euler(0, rng() * 3, 0))
-        m4.compose(p, q, s)
-        blobs.setMatrixAt(bi++, m4)
-      }
     }
     trunks.count = ti
-    blobs.count = bi
     trunks.instanceMatrix.needsUpdate = true
-    blobs.instanceMatrix.needsUpdate = true
-    scene.add(trunks, blobs)
-    this.meshes.push(trunks, blobs)
+    scene.add(trunks)
+    this.meshes.push(trunks)
 
     let fi = 0
     for (const spec of firs) {
       const gy = terrainHeight(spec.x, spec.z)
-      const h = 4.2 * spec.scale
-      const r = 1.35 * spec.scale
-      p.set(spec.x, gy + h * 0.55, spec.z)
-      s.set(r, h, r)
-      q.identity()
-      m4.compose(p, q, s)
-      firMeshes.setMatrixAt(fi++, m4)
+      // fir_sapling_medium is a row of three 8.7 m firs 5 m apart.
+      const h = 8.7 * spec.scale
+      for (const offset of [-5, 0, 5]) {
+        const d = offset * spec.scale
+        p.set(spec.x + d, gy + h * 0.5, spec.z)
+        s.set(1.4 * spec.scale, h, 1.4 * spec.scale)
+        q.identity()
+        m4.compose(p, q, s)
+        firMeshes.setMatrixAt(fi++, m4)
+      }
     }
     firMeshes.count = fi
     firMeshes.instanceMatrix.needsUpdate = true

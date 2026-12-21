@@ -129,15 +129,15 @@ public/assets/             committed optimized assets + ATTRIBUTION.md
 - **Pass order (clearing)**: `RenderPass -> GTAO -> GodRays -> HDR clamp -> UnrealBloom -> ColorGrade -> OutputPass (ACES + sRGB) -> SMAA/FXAA`. The composer renders to half-float HDR buffers.
 - **HDR clamp before bloom**: the HDRI sun is thousands of times brighter than the sky. UnrealBloomPass blurs its input directly, so without a ceiling the bloom halo flooded the frame to white (measured: about 11% of the frame clipped). A tiny hue-preserving clamp at 6.0 bounds bloom input and keeps the sun a modest glow; ACES maps values above that to near-white anyway.
 - **Sun alignment**: `scripts/find-sun.mjs` finds the brightest region of `qwantani_puresky_2k.hdr` and converts it to a direction with three's equirect mapping. `sun.ts` stores it plus the target azimuth. The visible sun azimuth becomes `HDRI azimuth - ENV_ROTATION_Y`, verified by rendering the sky toward the computed sun direction and locating clipped pixels (centre [0.50, 0.52] when facing the sun).
-- **God rays**: a proxy scene (terrain plus trunk and canopy silhouettes, a few thousand triangles) renders black-on-white at the main camera into a half-res mask; a radial blur marches toward the sun's screen position and adds sun-tinted shafts. The pass fades as the sun leaves the frame and is skipped on low.
+- **God rays**: a proxy scene (terrain plus trunk and fir silhouettes sized to the real trees, a few thousand triangles; broadleaf canopy proxies are left out because big round blobs project as dark discs in the radial blur) renders black-on-white at the main camera into a half-res mask; a radial blur marches toward the sun's screen position and adds sun-tinted shafts. The pass fades as the sun leaves the frame and is skipped on low.
 - **Terrain**: one analytic heightfield (`terrainMath.ts`) drives the mesh, scatter placement, colliders and the player controller. The ground material extends `MeshStandardMaterial` through `onBeforeCompile` to blend the forest floor with the footpath using a generated mask texture (path mask, macro variation, edge noise).
-- **Foliage**: scanned Poly Haven foliage is converted from blended transparency to alpha-tested cutouts (depth writes, no sorting artifacts), gets a per-material wind sway in the vertex shader, and is instanced. Hero trees and firs cast shadows; the outer ring uses decimated LODs with 512 px textures and does not cast. Grass is a procedural 36-triangle tuft geometry with up-facing normals, instanced a couple of thousand times.
+- **Foliage**: scanned Poly Haven foliage is converted from blended transparency to alpha-tested cutouts (depth writes, no sorting artifacts, threshold 0.15 so thin leaflets survive the mip average at a distance), gets a per-material wind sway in the vertex shader, and is instanced. Hero trees (jacaranda, about 8 m at the placed scale) and fir clumps (about 8 m) cast shadows; the outer ring uses decimated LODs with 512 px textures and does not cast. Model transforms are baked once per template after dequantizing meshopt's normalized integer attributes, and multi-plant files (three firs in a row, four ferns in a grid) are recentred on their combined bounds so placements spin around the clump. Grass is a procedural 36-triangle tuft geometry with up-facing normals, instanced a couple of thousand times.
 - **Splat room**: Spark renders into the same composer. The world lazily imports Spark (so the clearing loads without its 2.7 MB script), loads `room.spz` from `public/assets` (HEAD-checked first, falling back to the hosted copy), normalizes the capture with `quaternion.set(1,0,0,0)` and `scale 0.5`, derives the spawn and fly bounds from the capture's bounding box, and exposes `maxStdDev` / `lodScale` to the quality presets. Never issue a Range request against the splat URL: it caches a partial body and the full fetch later fails to decompress (`corrupt deflate stream`).
 - **World switching**: each world disposes its geometries, materials, textures and GPU targets. Both worlds share one camera, controller, composer and UI.
 
 ## Assets and the asset pipeline
 
-All optimized assets are committed under `public/assets` (about 28 MB total) so the app runs without any setup step.
+All optimized assets are committed under `public/assets` (about 38 MB total) so the app runs without any setup step.
 
 ```bash
 npm run fetch-assets                        # models, textures and HDRI from assets.manifest.json
@@ -145,15 +145,15 @@ npm run fetch-assets -- --with-splats       # also download room.spz (~7.8 MB)
 node scripts/find-sun.mjs public/assets/hdri/qwantani_puresky_2k.hdr
 ```
 
-`fetch-assets.mjs` pulls each pinned Poly Haven asset (originals cached in `.cache/`), runs `gltf-transform optimize` (meshopt compression, WebP textures, simplification tuned per model) and converts terrain textures to WebP. Raw Poly Haven bundles are large (`island_tree_02` is 46 MB at 1k with 1.76 M triangles); the optimized GLBs total about 10 MB.
+`fetch-assets.mjs` pulls each pinned Poly Haven asset (originals cached in `.cache/`), runs `gltf-transform optimize` (meshopt compression, WebP textures, simplification tuned per model) and converts terrain textures to WebP. Poly Haven's glTF packages ship alpha-masked foliage (leaves, ferns, fir twigs) as an opaque JPEG plus a separate alpha map, so the script composites each mask into the base colour texture as RGBA WebP after optimizing and switches BLEND materials to MASK. Raw Poly Haven bundles are large (`jacaranda_tree` is 215 MB at 1k with 3.8 M triangles, `fir_sapling_medium` 78 MB); the optimized GLBs total about 20 MB.
 
 | Asset | Source | Use | Optimized size |
 | --- | --- | --- | --- |
 | `qwantani_puresky` (2k HDR) | Poly Haven, CC0 | sky, IBL, sun position | 4.6 MB |
-| `island_tree_02` + LOD | Poly Haven, CC0 | hero broadleaf trees, outer ring | 2.5 + 0.9 MB |
-| `fir_sapling` + LOD | Poly Haven, CC0 | conifer stand, outer ring | 2.0 + 1.1 MB |
-| `dead_tree_trunk_02`, `pine_roots`, `boulder_01` | Poly Haven, CC0 | fallen log, roots, knoll rocks | 0.8, 1.7, 1.3 MB |
-| `fern_02`, `nettle_plant`, `periwinkle_plant` | Poly Haven, CC0 | instanced understory | 0.08, 0.15, 0.25 MB |
+| `jacaranda_tree` + LOD | Poly Haven, CC0 | hero broadleaf trees, outer ring | 5.9 + 2.3 MB |
+| `fir_sapling_medium` + LOD | Poly Haven, CC0 | fir clumps, outer ring | 5.7 + 2.0 MB |
+| `dead_tree_trunk_02`, `pine_roots`, `boulder_01` | Poly Haven, CC0 | fallen log, roots, knoll rocks | 0.7, 1.6, 1.2 MB |
+| `fern_02`, `nettle_plant`, `periwinkle_plant` | Poly Haven, CC0 | instanced understory | 0.1, 0.2, 0.3 MB |
 | `forrest_ground_01` (2k), `stony_dirt_path` (1k) | Poly Haven, CC0 | terrain albedo, normal, ARM | 4.6 + 1.1 MB WebP |
 | `room.spz` (500k splats) | World Labs Marble scene distributed with Spark example assets (`painted_bedroom.spz`) | Painted Room world | 7.8 MB |
 
@@ -170,7 +170,7 @@ npm run smoke        # Playwright Chromium against the built app, screenshots in
 
 `npm run smoke` boots `vite preview`, checks the clearing (load, spawn on terrain, walking, sprinting, jumping, ground follow, offline narrator caption, offline chat, quality switches, pause menu), switches to the splat room (capture loaded, fly movement, frames, narrator), switches back, then opens a second page pointed at a mock OpenAI-compatible server through the `/llm` proxy and verifies streamed guide and chat replies and the connected chip. It fails on console errors, page errors, failed requests and failed checks, and writes `artifacts/smoke-report.json` plus numbered screenshots. Set `SMOKE_SKIP_SPLAT=1` to skip the splat room.
 
-On an Apple M-series laptop the smoke run reported 60 fps (16.7 ms frames) in both worlds at the medium preset in a 1280x720 Chromium window, with about 108 draw calls and 10 million triangles per frame across all passes (shadow map, GTAO, god rays, scene, bloom, grade, AA).
+On an Apple M-series laptop the smoke run reported 60 fps (16.7 ms frames) in both worlds at the medium preset in a 1280x720 Chromium window, with about 111 draw calls and 25 million triangles per frame across all passes (shadow map, GTAO, god rays, scene, bloom, grade, AA); the denser tree canopies are the bulk of the triangles.
 
 ## Known limitations
 

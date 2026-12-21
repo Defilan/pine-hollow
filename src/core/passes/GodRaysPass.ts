@@ -93,9 +93,11 @@ export class GodRaysPass extends Pass {
           }
           float shafts = clamp(illum / total, 0.0, 1.0);
           shafts = pow(shafts, 2.2);
-          // Fade shafts out right at the sun disc and near the screen edges.
+          // Fade shafts out right at the sun disc and pull their reach in
+          // toward the sun, so distant sky stays a clean gradient instead of
+          // showing large canopy-blob shadows.
           float d = length(vUv - uSun);
-          shafts *= smoothstep(0.02, 0.22, d) * (1.0 - 0.35 * smoothstep(0.35, 0.95, d));
+          shafts *= smoothstep(0.02, 0.2, d) * (1.0 - 0.9 * smoothstep(0.2, 0.7, d));
           vec3 col = scene + uColor * shafts * uIntensity;
           gl_FragColor = vec4(col, 1.0);
         }

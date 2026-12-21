@@ -24,20 +24,22 @@
   ],
   "models": [
     {
-      "id": "island_tree_02",
+      "id": "jacaranda_tree",
       "res": "1k",
-      "out": "models/island_tree_02.glb",
-      "simplifyError": 0.004,
-      "simplifyRatio": 0.08,
-      "textureSize": 1024
+      "out": "models/jacaranda_tree.glb",
+      "simplifyError": 0.02,
+      "simplifyRatio": 0.06,
+      "textureSize": 1024,
+      "alphaKey": "leaves_alpha"
     },
     {
-      "id": "fir_sapling",
+      "id": "fir_sapling_medium",
       "res": "1k",
-      "out": "models/fir_sapling.glb",
-      "simplifyError": 0.005,
-      "simplifyRatio": 0.1,
-      "textureSize": 1024
+      "out": "models/fir_sapling_medium.glb",
+      "simplifyError": 0.002,
+      "simplifyRatio": 0.12,
+      "textureSize": 1024,
+      "alphaKey": "twigs_alpha"
     },
     {
       "id": "dead_tree_trunk_02",
@@ -69,7 +71,8 @@
       "out": "models/fern_02.glb",
       "simplifyError": 0.003,
       "simplifyRatio": 0.4,
-      "textureSize": 512
+      "textureSize": 512,
+      "alphaKey": "Alpha"
     },
     {
       "id": "nettle_plant",
@@ -77,7 +80,8 @@
       "out": "models/nettle_plant.glb",
       "simplifyError": 0.003,
       "simplifyRatio": 0.2,
-      "textureSize": 512
+      "textureSize": 512,
+      "alphaKey": "Alpha"
     },
     {
       "id": "periwinkle_plant",
@@ -85,23 +89,26 @@
       "out": "models/periwinkle_plant.glb",
       "simplifyError": 0.003,
       "simplifyRatio": 0.25,
-      "textureSize": 512
+      "textureSize": 512,
+      "alphaKey": "opacity"
     },
     {
-      "id": "island_tree_02",
+      "id": "jacaranda_tree",
       "res": "1k",
-      "out": "models/island_tree_02_lod.glb",
-      "simplifyError": 0.01,
-      "simplifyRatio": 0.022,
-      "textureSize": 512
+      "out": "models/jacaranda_tree_lod.glb",
+      "simplifyError": 0.03,
+      "simplifyRatio": 0.02,
+      "textureSize": 512,
+      "alphaKey": "leaves_alpha"
     },
     {
-      "id": "fir_sapling",
+      "id": "fir_sapling_medium",
       "res": "1k",
-      "out": "models/fir_sapling_lod.glb",
-      "simplifyError": 0.01,
-      "simplifyRatio": 0.06,
-      "textureSize": 512
+      "out": "models/fir_sapling_medium_lod.glb",
+      "simplifyError": 0.006,
+      "simplifyRatio": 0.04,
+      "textureSize": 512,
+      "alphaKey": "twigs_alpha"
     }
   ],
   "splats": [

@@ -19,10 +19,10 @@ import { PINE_HOLLOW_AMBIENT, PINE_HOLLOW_LANDMARKS, PINE_HOLLOW_SUMMARY } from 
 const HDRI_URL = '/assets/hdri/qwantani_puresky_2k.hdr'
 const TEX = '/assets/textures'
 const MODELS: Record<keyof PropModelSources, string> = {
-  tree: '/assets/models/island_tree_02.glb',
-  treeLod: '/assets/models/island_tree_02_lod.glb',
-  fir: '/assets/models/fir_sapling.glb',
-  firLod: '/assets/models/fir_sapling_lod.glb',
+  tree: '/assets/models/jacaranda_tree.glb',
+  treeLod: '/assets/models/jacaranda_tree_lod.glb',
+  fir: '/assets/models/fir_sapling_medium.glb',
+  firLod: '/assets/models/fir_sapling_medium_lod.glb',
   log: '/assets/models/dead_tree_trunk_02.glb',
   roots: '/assets/models/pine_roots.glb',
   boulder: '/assets/models/boulder_01.glb',
@@ -99,7 +99,7 @@ export class PineClearingWorld implements World {
       occluderScene: parts.occluders.scene,
       sunDir: this.sky.sunDirection.clone(),
       color: new THREE.Color(1.0, 0.72, 0.42),
-      intensity: 0.62,
+      intensity: 0.15,
     }
   }
 

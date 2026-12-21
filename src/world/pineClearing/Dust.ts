@@ -38,7 +38,7 @@ export class DustMotes {
         uTime: { value: 0 },
         uPixelRatio: { value: pixelRatio },
         uColor: { value: new THREE.Color(1.0, 0.82, 0.58) },
-        uOpacity: { value: 0.5 },
+        uOpacity: { value: 0.38 },
       },
       vertexShader: /* glsl */ `
         attribute vec3 aSeed;
@@ -53,8 +53,8 @@ export class DustMotes {
           p.y += sin(t * 0.9 + aSeed.z * 4.0) * 0.4 + mod(uTime * 0.045 + aSeed.y, 1.0) * 0.5;
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * mv;
-          float size = 1.6 + aSeed.y * 3.0;
-          gl_PointSize = size * uPixelRatio * (14.0 / max(-mv.z, 0.8));
+          float size = 0.8 + aSeed.y * 1.4;
+          gl_PointSize = min(size * uPixelRatio * (10.0 / max(-mv.z, 1.2)), 4.5 * uPixelRatio);
           vTwinkle = 0.35 + 0.65 * (0.5 + 0.5 * sin(uTime * (0.4 + aSeed.z * 0.8) + aSeed.x * 20.0));
         }
       `,

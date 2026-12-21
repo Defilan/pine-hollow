@@ -54,39 +54,43 @@ interface Placement {
 type Role = 'solid' | 'leaf'
 
 const windByModel: Record<string, WindOptions> = {
-  tree: { key: 'tree-leaves', amplitude: 0.16, frequency: 1.05, weightByHeight: 0.16 },
-  treeLod: { key: 'tree-leaves-lod', amplitude: 0.16, frequency: 1.05, weightByHeight: 0.16 },
-  fir: { key: 'fir', amplitude: 0.07, frequency: 1.2, weightByHeight: 0.28 },
-  firLod: { key: 'fir-lod', amplitude: 0.07, frequency: 1.2, weightByHeight: 0.28 },
+  tree: { key: 'tree-leaves', amplitude: 0.32, frequency: 1.05, weightByHeight: 0.1 },
+  treeLod: { key: 'tree-leaves-lod', amplitude: 0.32, frequency: 1.05, weightByHeight: 0.1 },
+  fir: { key: 'fir', amplitude: 0.1, frequency: 1.2, weightByHeight: 0.22 },
+  firLod: { key: 'fir-lod', amplitude: 0.1, frequency: 1.2, weightByHeight: 0.22 },
   fern: { key: 'fern', amplitude: 0.045, frequency: 1.5, weightByHeight: 1.1 },
   nettle: { key: 'nettle', amplitude: 0.03, frequency: 1.7, weightByHeight: 1.7 },
   periwinkle: { key: 'periwinkle', amplitude: 0.022, frequency: 1.8, weightByHeight: 3.2 },
 }
 
-// Hand-placed hero trees around the clearing: [x, z, scale].
+// Hand-placed hero trees around the clearing: [x, z, scale]. The jacaranda
+// source is about 18 m tall with a 12 m canopy radius, so scale 0.45 gives a
+// 8 m tree with a 5.5 m canopy reach.
 const HERO_TREES: ReadonlyArray<readonly [number, number, number]> = [
-  [-11.5, 5.5, 1.05],
-  [-14.5, -2.5, 1.15],
-  [-5.5, 12.5, 0.95],
-  [10.5, 8.5, 1.0],
-  [12.5, -3.5, 1.1],
-  [7.5, -12.5, 1.0],
-  [-14.0, -13.5, 1.1],
-  [0.5, -15.0, 1.0],
-  [16.0, 3.5, 0.9],
-  [3.9, 18.8, 0.86],
+  [-11.5, 5.5, 0.48],
+  [-14.5, -2.5, 0.54],
+  [-5.5, 12.5, 0.44],
+  [10.5, 8.5, 0.46],
+  [12.5, -3.5, 0.52],
+  [7.5, -12.5, 0.46],
+  [-14.0, -13.5, 0.52],
+  [0.5, -15.0, 0.46],
+  [16.0, 3.5, 0.44],
+  [3.9, 18.8, 0.42],
 ]
 
+// Each fir_sapling_medium file holds a row of three 8.7 m firs about 5 m
+// apart, so scale 0.9 to 1.05 gives a 8 to 9 m clump on a 13 m row.
 const HERO_FIRS: ReadonlyArray<readonly [number, number, number]> = [
-  [-8.5, 11.2, 1.5],
-  [-13.2, -6.6, 1.5],
-  [13.6, 7.0, 1.6],
-  [9.0, -11.5, 1.45],
-  [-2.5, -12.5, 1.55],
-  [5.6, 12.8, 1.35],
-  [-16.0, 9.5, 1.6],
-  [15.6, -9.0, 1.5],
-  [2.0, -18.0, 1.65],
+  [-8.5, 11.2, 0.88],
+  [-13.2, -6.6, 0.94],
+  [13.6, 7.0, 0.98],
+  [9.0, -11.5, 0.9],
+  [-2.5, -12.5, 0.96],
+  [5.6, 12.8, 0.84],
+  [-16.0, 9.5, 0.95],
+  [15.6, -9.0, 0.92],
+  [2.0, -18.0, 1.0],
 ]
 
 // Boulders: [x, z, scale]. Three of them form the knoll outcrop.
@@ -99,6 +103,17 @@ const BOULDERS: ReadonlyArray<readonly [number, number, number]> = [
   [-2.4, -6.2, 0.5],
   [13.0, 5.4, 0.85],
 ]
+
+function firColliders(p: Placement): CircleCollider[] {
+  // fir_sapling_medium holds three trunks 5 m apart in local X, so each
+  // placement needs one collider per trunk rather than a single wide circle.
+  const out: CircleCollider[] = []
+  for (const offset of [-5, 0, 5]) {
+    const d = offset * p.scale
+    out.push({ x: p.x + Math.cos(p.yaw) * d, z: p.z - Math.sin(p.yaw) * d, radius: 0.22 * p.scale })
+  }
+  return out
+}
 
 export const PROP_BOUNDS_RADIUS = 24.5
 
@@ -117,9 +132,11 @@ function prepareMaterial(src: THREE.Material, role: Role, wind: WindOptions | un
   if (m.map) m.map.anisotropy = 4
   if (role === 'leaf') {
     // Blended foliage sorts badly and fights shadows. Cutout (alpha test) with
-    // depth writes is the standard real-time choice for leaves and ferns.
-    if (m.transparent || m.alphaTest === 0) {
-      m.alphaTest = Math.max(m.alphaTest, 0.35)
+    // depth writes is the standard real-time choice for leaves and ferns. A
+    // low threshold keeps thin leaflets from vanishing into the mip average
+    // at a distance.
+    if (m.transparent || m.alphaTest > 0) {
+      m.alphaTest = 0.15
       m.transparent = false
       m.depthWrite = true
     }
@@ -129,27 +146,61 @@ function prepareMaterial(src: THREE.Material, role: Role, wind: WindOptions | un
   return m
 }
 
+function dequantizeGeometry(geometry: THREE.BufferGeometry): void {
+  // gltf-transform's meshopt compression stores attributes as normalized
+  // integers that GLTFLoader renders through the node transform. Applying a
+  // matrix to those integer arrays in place overflows them, so decode them to
+  // float first.
+  for (const name of Object.keys(geometry.attributes)) {
+    const attr = geometry.getAttribute(name) as THREE.BufferAttribute | THREE.InterleavedBufferAttribute
+    if (!attr.normalized) continue
+    if (attr.itemSize > 4) throw new Error(`cannot dequantize ${name} with itemSize ${attr.itemSize}`)
+    const out = new Float32Array(attr.count * attr.itemSize)
+    for (let i = 0; i < attr.count; i++) {
+      const o = i * attr.itemSize
+      out[o] = attr.getX(i)
+      if (attr.itemSize > 1) out[o + 1] = attr.getY(i)
+      if (attr.itemSize > 2) out[o + 2] = attr.getZ(i)
+      if (attr.itemSize > 3) out[o + 3] = attr.getW(i)
+    }
+    geometry.setAttribute(name, new THREE.BufferAttribute(out, attr.itemSize, false))
+  }
+}
+
 function bakeTemplates(gltf: GLTF, modelKey: string): Template[] {
   const templates: Template[] = []
   const wind = windByModel[modelKey]
   gltf.scene.updateMatrixWorld(true)
   const rootInv = new THREE.Matrix4().copy(gltf.scene.matrixWorld).invert()
+  const raw: Array<{ geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial }> = []
   gltf.scene.traverse((obj) => {
     const mesh = obj as THREE.Mesh
     if (!mesh.isMesh) return
     const srcMat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material
     const matName = (srcMat.name ?? '').toLowerCase()
-    const isFoliage = srcMat.transparent || /leaf|leaves|fern|nettle|periwinkle|twig/.test(matName)
-    // Fir needles are opaque twig meshes; only alpha/blended foliage sways.
-    const role: Role = isFoliage && !(modelKey.startsWith('fir') && !srcMat.transparent) ? 'leaf' : 'solid'
+    const isFoliage = srcMat.transparent || srcMat.alphaTest > 0 || /leaf|leaves|fern|nettle|periwinkle|twig/.test(matName)
+    // Leaf, frond and fir-twig meshes get the cutout treatment and sway; bark
+    // and trunks stay solid.
+    const role: Role = isFoliage ? 'leaf' : 'solid'
     const geometry = mesh.geometry.clone()
+    dequantizeGeometry(geometry)
     const relative = new THREE.Matrix4().multiplyMatrices(rootInv, mesh.matrixWorld)
     geometry.applyMatrix4(relative)
-    geometry.computeBoundingBox()
-    geometry.computeBoundingSphere()
     const material = prepareMaterial(srcMat, role, wind)
-    templates.push({ geometry, material })
+    raw.push({ geometry, material })
   })
+  // Several Poly Haven models pack multiple plants side by side in a row or
+  // grid (fir_sapling_medium: three firs, fern_02: four ferns). Recentre the
+  // combined template on its horizontal bounds so placements spin around the
+  // clump centre instead of the first plant.
+  const box = computeUnionBounds(raw)
+  const center = box.getCenter(new THREE.Vector3())
+  for (const t of raw) {
+    t.geometry.translate(-center.x, 0, -center.z)
+    t.geometry.computeBoundingBox()
+    t.geometry.computeBoundingSphere()
+    templates.push(t)
+  }
   return templates
 }
 
@@ -270,17 +321,17 @@ export function buildProps(models: PropModelSources): PropSet {
 
   const heroTreePlacements: Placement[] = HERO_TREES.map(([x, z, scale]) => ({ x, z, scale, yaw: rng() * TAU }))
   addInstanced(root, templ.tree, heroTreePlacements, { name: 'tree-hero', castShadow: true, receiveShadow: true, scalable: false })
-  for (const p of heroTreePlacements) colliders.push({ x: p.x, z: p.z, radius: 0.5 * p.scale })
+  for (const p of heroTreePlacements) colliders.push({ x: p.x, z: p.z, radius: 0.9 * p.scale })
 
   const heroFirPlacements: Placement[] = HERO_FIRS.map(([x, z, scale]) => ({ x, z, scale, yaw: rng() * TAU }))
   addInstanced(root, templ.fir, heroFirPlacements, { name: 'fir-hero', castShadow: true, receiveShadow: true, scalable: false })
-  for (const p of heroFirPlacements) colliders.push({ x: p.x, z: p.z, radius: 0.42 * p.scale })
+  for (const p of heroFirPlacements) colliders.push(...firColliders(p))
 
   // Outer ring: low-detail tree variants, dense enough to close the horizon
   // behind the fog. Kept in a separate instanced group so density can thin it.
   const outerTrees: Placement[] = []
   let guard = 0
-  while (outerTrees.length < 18 && guard++ < 2000) {
+  while (outerTrees.length < 32 && guard++ < 3000) {
     const angle = rng() * TAU
     const r = 21 + rng() * 11
     const x = Math.cos(angle) * r
@@ -288,12 +339,12 @@ export function buildProps(models: PropModelSources): PropSet {
     if (nearestPathPoint(x, z).dist < 3.2) continue
     // Keep the exit corridor along the spawn path open.
     if (z > 14 && Math.abs(x - 2.6) < 4) continue
-    outerTrees.push({ x, z, scale: 1.05 + rng() * 0.45, yaw: rng() * TAU })
+    outerTrees.push({ x, z, scale: 0.5 + rng() * 0.24, yaw: rng() * TAU })
   }
   // Nearest outer trees first so a reduced count still keeps a full ring.
   outerTrees.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))
   addInstanced(root, templ.treeLod, outerTrees, { name: 'tree-outer', castShadow: false, receiveShadow: true, scalable: true, scalableList: scalable })
-  for (const p of outerTrees) if (Math.hypot(p.x, p.z) < PROP_BOUNDS_RADIUS + 2) colliders.push({ x: p.x, z: p.z, radius: 0.55 * p.scale })
+  for (const p of outerTrees) if (Math.hypot(p.x, p.z) < PROP_BOUNDS_RADIUS + 2) colliders.push({ x: p.x, z: p.z, radius: 0.9 * p.scale })
 
   const outerFirs: Placement[] = []
   guard = 0
@@ -303,11 +354,11 @@ export function buildProps(models: PropModelSources): PropSet {
     const x = Math.cos(angle) * r
     const z = Math.sin(angle) * r
     if (nearestPathPoint(x, z).dist < 3.2) continue
-    outerFirs.push({ x, z, scale: 1.6 + rng() * 0.6, yaw: rng() * TAU })
+    outerFirs.push({ x, z, scale: 1.0 + rng() * 0.4, yaw: rng() * TAU })
   }
   outerFirs.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))
   addInstanced(root, templ.firLod, outerFirs, { name: 'fir-outer', castShadow: false, receiveShadow: true, scalable: true, scalableList: scalable })
-  for (const p of outerFirs) if (Math.hypot(p.x, p.z) < PROP_BOUNDS_RADIUS + 2) colliders.push({ x: p.x, z: p.z, radius: 0.42 * p.scale })
+  for (const p of outerFirs) if (Math.hypot(p.x, p.z) < PROP_BOUNDS_RADIUS + 2) colliders.push(...firColliders(p))
 
   // Fallen log landmark, with three colliders along its axis.
   addInstanced(root, templ.log, [{ x: FALLEN_LOG.x, z: FALLEN_LOG.z, yaw: FALLEN_LOG.yaw, scale: 1.0 }], {
