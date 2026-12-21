@@ -142,11 +142,14 @@ async function main() {
 
     // The full Chromium build (channel: 'chromium') gets hardware WebGL through
     // ANGLE/Metal on this Mac; the default headless shell falls back to
-    // SwiftShader and renders at about 1 fps.
+    // SwiftShader and renders at about 1 fps. Ubuntu CI runners have no GPU, so
+    // route WebGL through ANGLE on SwiftShader there.
+    const launchArgs = ['--ignore-gpu-blocklist', '--enable-unsafe-swiftshader']
+    if (process.platform === 'linux') launchArgs.push('--use-gl=angle', '--use-angle=swiftshader')
     browser = await chromium.launch({
       headless: true,
       channel: 'chromium',
-      args: ['--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'],
+      args: launchArgs,
     })
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 })
     const page = await context.newPage()

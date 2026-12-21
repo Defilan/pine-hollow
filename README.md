@@ -87,6 +87,9 @@ The first preset is guessed from cores, pixel ratio and pointer type, then store
 index.html                 loading screen, HUD, pause menu, chat markup
 vite.config.ts             dev/preview servers, /llm proxy, vitest config
 assets.manifest.json       pinned source assets and their processing options
+wrangler.jsonc             Cloudflare Workers Static Assets deployment config
+.github/workflows/ci.yml   CI: typecheck, tests, build, Playwright smoke, deploy on main
+public/_headers            Cloudflare cache headers for hashed bundles and public assets
 scripts/
   fetch-assets.mjs         downloads Poly Haven assets, optimizes models, splat download, audio loops
   find-sun.mjs             measures the HDRI sun azimuth/elevation for sun.ts
@@ -182,7 +185,7 @@ node scripts/find-sun.mjs public/assets/hdri/qwantani_puresky_2k.hdr
 
 ```bash
 npm run typecheck    # tsc --noEmit, strict
-npm run test         # vitest: 48 tests across controller, terrain, SSE/LLM client, prompts, landmarks, quality
+npm run test         # vitest: 76 tests across controller, terrain, SSE/LLM client, prompts, landmarks, quality, audio, fauna
 npm run build        # typecheck + production bundle
 npm run smoke        # Playwright Chromium against the built app, screenshots in artifacts/
 ```
@@ -190,6 +193,24 @@ npm run smoke        # Playwright Chromium against the built app, screenshots in
 `npm run smoke` boots `vite preview`, checks the clearing (load, spawn on terrain, walking, sprinting, jumping, ground follow, offline narrator caption, offline chat, quality switches, pause menu), switches to the splat room (capture loaded, fly movement, frames, narrator), switches back, then opens a second page pointed at a mock OpenAI-compatible server through the `/llm` proxy and verifies streamed guide and chat replies and the connected chip. It fails on console errors, page errors, failed requests and failed checks, and writes `artifacts/smoke-report.json` plus numbered screenshots. Set `SMOKE_SKIP_SPLAT=1` to skip the splat room.
 
 On an Apple M-series laptop the smoke run reported 60 fps (16.7 ms frames) in both worlds at the medium preset in a 1280x720 Chromium window, with about 111 draw calls and 25 million triangles per frame across all passes (shadow map, GTAO, god rays, scene, bloom, grade, AA); the denser tree canopies are the bulk of the triangles.
+
+## CI and deployment
+
+`.github/workflows/ci.yml` runs on pushes to `main`, pull requests and manual dispatch:
+
+- **build**: `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, checks `dist/_headers` exists and uploads `dist` as an artifact.
+- **smoke**: after `build`, installs Chromium (`npx playwright install --with-deps chromium`), downloads `dist`, runs `npm run smoke` and uploads `artifacts/` (report and screenshots) even on failure.
+- **deploy**: after `build` and `smoke`, only on `main` pushes or manual dispatch. Runs `cloudflare/wrangler-action` with `wrangler deploy` (Wrangler pinned to `4.176.2`) and writes the live URL to the job summary.
+
+Hosting is **Cloudflare Workers Static Assets** (`wrangler.jsonc`, assets-only Worker named `pine-hollow` with no `main` script). Static asset requests are free and unlimited on Cloudflare's free plan; the site is about 46 MB across roughly 26 files and the largest file is well under the 25 MiB per-file limit. The first deploy creates the `*.workers.dev` URL (`https://pine-hollow.<your-subdomain>.workers.dev`).
+
+One-time setup:
+
+1. In the Cloudflare dashboard, open Workers & Pages and set an account `workers.dev` subdomain if the account does not have one yet.
+2. Create an API token from the "Edit Cloudflare Workers" template, scoped to the account, and copy the account ID.
+3. Add repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (Settings > Secrets and variables > Actions, or `gh secret set`).
+
+`public/_headers` sets one-year immutable caching on Vite's hashed JS/CSS bundles and one-day caching on the stable asset folders. The production narrator still points at the local endpoint default (`http://localhost:8000/v1`), so remote visitors get the offline chip and curated guide and flavor text; point the narrator settings at a reachable endpoint to enable LLM replies.
 
 ## Known limitations
 

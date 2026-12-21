@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .cache/
+.wrangler/
 artifacts/
 *.log
 .DS_Store

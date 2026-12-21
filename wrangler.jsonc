@@ -1,0 +1,9 @@
+{
+  // Static-assets-only Worker: no "main" script, so requests are served
+  // straight from ./dist and stay within the free unlimited static requests.
+  "name": "pine-hollow",
+  "compatibility_date": "2026-12-21",
+  "assets": {
+    "directory": "./dist"
+  }
+}
