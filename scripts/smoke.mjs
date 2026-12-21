@@ -189,6 +189,9 @@ async function main() {
     await page.waitForFunction(() => document.body.dataset.state === 'playing', undefined, { timeout: 10000 })
     await sleep(1200)
     check('enters playing state', (await app(() => window.__app.getState())) === 'playing')
+    // First-run detection depends on reported CPU cores; pin medium so the
+    // fauna and draw-count checks see the same preset on every runner.
+    await app(() => window.__app.setQuality('medium'))
     const initial = await app(() => ({ p: window.__app.getPlayer(), g: window.__app.sampleGround(window.__app.getPlayer().x, window.__app.getPlayer().z) }))
     check(
       'player spawns on the terrain',
