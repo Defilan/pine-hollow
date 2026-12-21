@@ -34,6 +34,21 @@ export interface FaunaState {
     chirps: number
     positions: Vec3Snapshot[]
   }
+  butterflies: {
+    count: number
+    airborne: number
+    lifts: number
+    positions: Vec3Snapshot[]
+  }
+  squirrels: {
+    count: number
+    visible: number
+    fleeing: number
+    hidden: number
+    flees: number
+    climbs: number
+    positions: Vec3Snapshot[]
+  }
 }
 
 export interface SpawnPose {

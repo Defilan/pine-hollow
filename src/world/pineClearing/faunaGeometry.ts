@@ -78,13 +78,13 @@ export function applyFlap(
 }
 
 /** Wing telemetry for the shared flap geometry: `aFlap` and `aPhase` per vertex. */
-export function setFlapAttributes(geometry: THREE.BufferGeometry, wingXThreshold: number): void {
+export function setFlapAttributes(geometry: THREE.BufferGeometry, wingXThreshold: number, ramp = 0.35): void {
   const pos = geometry.getAttribute('position')
   const flap = new Float32Array(pos.count)
   for (let i = 0; i < pos.count; i++) {
     const x = Math.abs(pos.getX(i))
     // 0 on the body, ramping to 1 toward the wing tips.
-    flap[i] = x <= wingXThreshold ? 0 : Math.min(1, (x - wingXThreshold) / 0.35) * Math.sign(pos.getX(i) || 1)
+    flap[i] = x <= wingXThreshold ? 0 : Math.min(1, (x - wingXThreshold) / ramp) * Math.sign(pos.getX(i) || 1)
   }
   geometry.setAttribute('aFlap', new THREE.BufferAttribute(flap, 1))
   geometry.setAttribute('aPhase', new THREE.BufferAttribute(new Float32Array(pos.count), 1))

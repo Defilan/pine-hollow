@@ -17,6 +17,8 @@ import { CAMPFIRE, SPAWN, pathMask, terrainHeight } from './terrainMath'
 import { PINE_HOLLOW_AMBIENT, PINE_HOLLOW_LANDMARKS, PINE_HOLLOW_SUMMARY } from './landmarks'
 import type { PlayerSnapshot, WorldAmbientAudio, WorldAudioEvent } from '../../audio/types'
 import { SkyFlock, Songbirds } from './Birds'
+import { Butterflies } from './Butterflies'
+import { Squirrels } from './Squirrels'
 import { faunaTime } from './faunaGeometry'
 
 const IDLE_PLAYER: PlayerSnapshot = { x: 0, y: 0, z: 0, vx: 0, vz: 0, speed: 0, crouched: false, onGround: true }
@@ -74,6 +76,8 @@ export class PineClearingWorld implements World {
   private readonly godRays: GodRaysConfig
   private readonly skyFlock: SkyFlock
   private readonly songbirds: Songbirds
+  private readonly butterflies: Butterflies
+  private readonly squirrels: Squirrels
   private readonly audioEvents: WorldAudioEvent[] = []
 
   constructor(parts: {
@@ -112,12 +116,17 @@ export class PineClearingWorld implements World {
     }
 
     const faunaRng = mulberry32(20261222)
-    this.skyFlock = new SkyFlock(faunaRng)
-    this.songbirds = new Songbirds(parts.props.perches, faunaRng, 1, (event) => {
+    const emit = (event: WorldAudioEvent): void => {
       if (this.audioEvents.length < MAX_PENDING_EVENTS) this.audioEvents.push(event)
-    })
+    }
+    this.skyFlock = new SkyFlock(faunaRng)
+    this.songbirds = new Songbirds(parts.props.perches, faunaRng, 1, emit)
+    this.butterflies = new Butterflies(1, emit)
+    this.squirrels = new Squirrels(parts.props.trunks, 1, emit)
     this.scene.add(this.skyFlock.mesh)
     for (const mesh of this.songbirds.meshes) this.scene.add(mesh)
+    this.scene.add(this.butterflies.mesh)
+    for (const group of this.squirrels.groups) this.scene.add(group)
   }
 
   getGodRays(): GodRaysConfig | null {
@@ -163,15 +172,33 @@ export class PineClearingWorld implements World {
 
   getFaunaState(): FaunaState {
     const song = this.songbirds.getDebug()
+    const skyPositions = this.skyFlock.getPositions()
+    const butterflies = this.butterflies.getDebug()
+    const squirrels = this.squirrels.getDebug()
     return {
-      skyBirds: this.skyFlock.getPositions().length,
-      skyPositions: this.skyFlock.getPositions(),
+      skyBirds: skyPositions.length,
+      skyPositions,
       songbirds: {
         perched: song.perched,
         flying: song.flying,
         flushes: song.flushes,
         chirps: song.chirps,
         positions: song.perchedPositions,
+      },
+      butterflies: {
+        count: butterflies.count,
+        airborne: butterflies.airborne,
+        lifts: butterflies.lifts,
+        positions: butterflies.positions,
+      },
+      squirrels: {
+        count: squirrels.count,
+        visible: squirrels.visible,
+        fleeing: squirrels.fleeing,
+        hidden: squirrels.hidden,
+        flees: squirrels.flees,
+        climbs: squirrels.climbs,
+        positions: squirrels.positions,
       },
     }
   }
@@ -182,6 +209,8 @@ export class PineClearingWorld implements World {
     this.dust.setEnabled(quality.dust)
     this.skyFlock.setDensity(quality.faunaDensity)
     this.songbirds.setDensity(quality.faunaDensity)
+    this.butterflies.setDensity(quality.faunaDensity)
+    this.squirrels.setDensity(quality.faunaDensity)
   }
 
   setPixelRatio(ratio: number): void {
@@ -197,6 +226,8 @@ export class PineClearingWorld implements World {
     const snapshot = player ?? IDLE_PLAYER
     if (dt > 0) this.skyFlock.update(dt)
     this.songbirds.update(dt, snapshot)
+    this.butterflies.update(dt, snapshot)
+    this.squirrels.update(dt, snapshot)
   }
 
   dispose(): void {
@@ -206,6 +237,8 @@ export class PineClearingWorld implements World {
     this.scene.remove(this.dust.points)
     this.scene.remove(this.skyFlock.mesh)
     for (const mesh of this.songbirds.meshes) this.scene.remove(mesh)
+    this.scene.remove(this.butterflies.mesh)
+    for (const group of this.squirrels.groups) this.scene.remove(group)
     this.sky.dispose()
     this.terrain.dispose()
     disposeProps(this.props.root)
@@ -213,6 +246,8 @@ export class PineClearingWorld implements World {
     this.dust.dispose()
     this.skyFlock.dispose()
     this.songbirds.dispose()
+    this.butterflies.dispose()
+    this.squirrels.dispose()
     this.occluders.dispose()
     for (const t of this.textures) t.dispose()
   }

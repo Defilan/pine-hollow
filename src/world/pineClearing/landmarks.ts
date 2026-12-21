@@ -21,6 +21,7 @@ export const PINE_HOLLOW_LANDMARKS: Landmark[] = [
       'Embers tick and settle inside the stone ring.',
       'The fire breathes warmth into the cool shade.',
       'A distant songbird answers the crackle of the fire.',
+      'A butterfly drifts past the warm edge of the ring.',
     ],
   },
   {
@@ -36,11 +37,13 @@ export const PINE_HOLLOW_LANDMARKS: Landmark[] = [
       'Its bark is furred with moss and pale lichen; ferns grow along its shaded underside.',
       'It fell long ago and the wood is soft but still solid.',
       'Songbirds perch along the fallen trunk and the branches above it.',
+      'A red squirrel patrols the length of the fallen trunk.',
     ],
     ambient: [
       'Moss and lichen fur the fallen trunk.',
       'The old log holds the shade and the damp.',
       'A songbird calls from a branch above the log.',
+      'A squirrel chatters from the far end of the log.',
     ],
   },
   {
@@ -71,11 +74,13 @@ export const PINE_HOLLOW_LANDMARKS: Landmark[] = [
     facts: [
       'A gap in the canopy south-west of the fire lets low sunlight fall in long shafts across the grass.',
       'Dust drifts and catches the light here, and the grass in the beam is drier and paler than the rest.',
+      'Pale butterflies drift through the sunlit grass here.',
     ],
     ambient: [
       'Sunlight pours through a gap in the canopy in slow gold shafts.',
       'Dust turns lazily in the warm beam.',
       'Small birds flit between the sunlit branches.',
+      'Butterflies flicker through the sunbeam.',
     ],
   },
   {
@@ -89,17 +94,19 @@ export const PINE_HOLLOW_LANDMARKS: Landmark[] = [
     facts: [
       'Dense ferns and nettles cover the north-east floor of the clearing beneath the tall trees.',
       'The ground here is dark, damp and soft with leaf litter.',
+      'Butterflies rest on the fern fronds and lift away when approached.',
     ],
     ambient: [
       'Ferns crowd the shade, every frond a little out of step with its neighbours.',
       'The forest floor smells of wet earth and green stems.',
       'Birdsong drifts down from the canopy overhead.',
+      'A butterfly lifts from the ferns as you pass.',
     ],
   },
 ]
 
 export const PINE_HOLLOW_SUMMARY =
-  'A small forest clearing at golden hour. A dirt footpath leads from the southern trees past a campfire in a shallow hollow, a fallen trunk to the east and a low rock knoll to the north-west, with tall trees and ferns all around. Rooks wheel high overhead and songbirds call from the branches.'
+  'A small forest clearing at golden hour. A dirt footpath leads from the southern trees past a campfire in a shallow hollow, a fallen trunk to the east and a low rock knoll to the north-west, with tall trees and ferns all around. Rooks wheel high overhead, songbirds call from the branches, butterflies drift through the sunbeams and a squirrel chatters on the fallen trunk.'
 
 export const PINE_HOLLOW_AMBIENT = [
   'Light gathers in the clearing as the afternoon turns gold.',

@@ -308,6 +308,93 @@ async function main() {
         `perched=${fauna2.songbirds.perched} flying=${fauna2.songbirds.flying}`,
       )
     }
+    // --- butterflies ---------------------------------------------------------
+    const anchors = [
+      { id: 'sunbeam-glade', x: -4.6, z: 6.8, r: 2.8 },
+      { id: 'fern-sea', x: 9.4, z: -7.6, r: 3.0 },
+      { id: 'periwinkle-cover', x: 11.4, z: 7.9, r: 2.4 },
+      { id: 'fire-edge', x: 1.1, z: -0.4, r: 2.7 },
+    ]
+    const bf0 = await app(() => window.__app.getFaunaState().butterflies)
+    const covered = anchors.every((a) => bf0.positions.some((p) => Math.hypot(p.x - a.x, p.z - a.z) < a.r * 2 + 1))
+    check('butterflies populate all four glades', bf0.count >= 8 && covered, `count=${bf0.count} airborne=${bf0.airborne}`)
+    // Screenshot a sunbeam-glade butterfly from just outside lift-off range.
+    await app(() => {
+      const bf = window.__app.getFaunaState().butterflies
+      const target = bf.positions.find((p) => Math.hypot(p.x + 4.6, p.z - 6.8) < 5) ?? bf.positions[0]
+      const dx = target.x + 2.6
+      const dz = target.z - 4.8
+      const len = Math.hypot(dx, dz) || 1
+      const standX = target.x - (dx / len) * 1.9
+      const standZ = target.z - (dz / len) * 1.9
+      const eyeY = window.__app.sampleGround(standX, standZ) + 1.7
+      window.__app.setPose({
+        x: standX,
+        z: standZ,
+        yaw: Math.atan2(-(target.x - standX), -(target.z - standZ)),
+        pitch: Math.atan2(target.y - eyeY, Math.hypot(target.x - standX, target.z - standZ)),
+      })
+    })
+    await sleep(120)
+    await page.screenshot({ path: resolve(artifacts, '15-fauna-butterflies.png') })
+    const liftsBefore = (await app(() => window.__app.getFaunaState().butterflies)).lifts
+    const nearButterfly = await app(() => window.__app.getFaunaState().butterflies.positions[0])
+    await app((p) => window.__app.setPose({ x: p.x + 0.25, z: p.z + 0.25, yaw: 0, pitch: -0.4 }), nearButterfly)
+    await sleep(450)
+    const bf1 = await app(() => window.__app.getFaunaState().butterflies)
+    check('approaching a butterfly lifts it off', bf1.lifts >= liftsBefore + 1, `lifts=${bf1.lifts - liftsBefore}`)
+    await app(() => window.__app.setPose({ x: 1.2, z: 3.6, yaw: 0.05, pitch: -0.25 }))
+    await sleep(300)
+
+    // --- squirrels -----------------------------------------------------------
+    // Earlier walks and screenshots may have flushed both squirrels, so wait
+    // for at least one to respawn before checking the routes.
+    let sq0 = await app(() => window.__app.getFaunaState().squirrels)
+    for (let i = 0; i < 120 && sq0.visible === 0; i++) {
+      await sleep(250)
+      sq0 = await app(() => window.__app.getFaunaState().squirrels)
+    }
+    check(
+      'squirrels are out on their routes',
+      sq0.count >= 2 && sq0.visible >= 1 && sq0.visible + sq0.hidden === sq0.count,
+      `count=${sq0.count} visible=${sq0.visible} hidden=${sq0.hidden}`,
+    )
+    const sqPos = sq0.positions[0]
+    if (sqPos) {
+      // View the squirrel from 5.8 m, outside its 5 m flush radius.
+      await app((p) => {
+        const dx = p.x
+        const dz = p.z - 0.5
+        const len = Math.hypot(dx, dz) || 1
+        const standX = p.x - (dx / len) * 5.8
+        const standZ = p.z - (dz / len) * 5.8
+        const eyeY = window.__app.sampleGround(standX, standZ) + 1.7
+        window.__app.setPose({
+          x: standX,
+          z: standZ,
+          yaw: Math.atan2(-(p.x - standX), -(p.z - standZ)),
+          pitch: Math.atan2(p.y + 0.2 - eyeY, Math.hypot(p.x - standX, p.z - standZ)),
+        })
+      }, sqPos)
+      await sleep(140)
+      await page.screenshot({ path: resolve(artifacts, '16-fauna-squirrel.png') })
+      const fleesBefore = sq0.flees
+      await app((p) => window.__app.setPose({ x: p.x + 0.8, z: p.z + 0.8, yaw: 0, pitch: -0.3 }), sqPos)
+      await sleep(1400)
+      const sq1 = await app(() => window.__app.getFaunaState().squirrels)
+      check(
+        'approaching a squirrel flushes it toward a trunk',
+        sq1.flees >= fleesBefore + 1 && (sq1.fleeing >= 1 || sq1.climbs >= 1 || sq1.hidden >= 1),
+        `flees=${sq1.flees} fleeing=${sq1.fleeing} climbs=${sq1.climbs} hidden=${sq1.hidden}`,
+      )
+      await sleep(2400)
+      const sq2 = await app(() => window.__app.getFaunaState().squirrels)
+      check(
+        'flushed squirrel climbs and hides',
+        sq2.climbs >= 1 && sq2.hidden >= 1,
+        `climbs=${sq2.climbs} hidden=${sq2.hidden}`,
+      )
+    }
     await app(() => window.__app.setPose({ x: 1.2, z: 3.6, yaw: 0.05, pitch: -0.25 }))
 
     // --- narrator (offline fallback) ---------------------------------------

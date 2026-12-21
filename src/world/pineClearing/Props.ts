@@ -14,7 +14,7 @@ import {
 } from './terrainMath'
 import { createGrassMaterial, createGrassTuftGeometry } from './Grass'
 import type { OccluderSpec } from './Occluders'
-import type { Perch } from './faunaMath'
+import type { Perch, SquirrelPoint } from './faunaMath'
 
 export interface PropModelSources {
   tree: GLTF
@@ -38,6 +38,8 @@ export interface PropSet {
   occluders: OccluderSpec[]
   /** Perches songbirds use, kept on hero trunks, boulders and the fallen log. */
   perches: Perch[]
+  /** Trunk centres squirrels can climb when flushed. */
+  trunks: SquirrelPoint[]
   applyDensity(fraction: number): void
 }
 
@@ -487,6 +489,14 @@ export function buildProps(models: PropModelSources): PropSet {
     kind: 'log',
   })
 
+  const trunks: SquirrelPoint[] = heroTreePlacements.map((p) => ({ x: p.x, z: p.z }))
+  for (const p of heroFirPlacements) {
+    for (const offset of [-5, 0, 5]) {
+      const d = offset * p.scale
+      trunks.push({ x: p.x + Math.cos(p.yaw) * d, z: p.z - Math.sin(p.yaw) * d })
+    }
+  }
+
   const occluders: OccluderSpec[] = [
     ...heroTreePlacements.map((p) => ({ x: p.x, z: p.z, scale: p.scale, kind: 'tree' as const })),
     ...outerTrees.map((p) => ({ x: p.x, z: p.z, scale: p.scale, kind: 'tree' as const })),
@@ -500,6 +510,7 @@ export function buildProps(models: PropModelSources): PropSet {
     scalable,
     occluders,
     perches,
+    trunks,
     applyDensity(fraction: number): void {
       for (const entry of scalable) entry.mesh.count = Math.max(1, Math.round(entry.full * fraction))
     },
