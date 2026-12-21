@@ -37,7 +37,9 @@ jobs:
 
   smoke:
     name: Playwright smoke
-    runs-on: ubuntu-latest
+    # Software WebGL on Ubuntu runners takes tens of seconds per frame for the
+    # full scene; macOS runners have a GPU and run at interactive rates.
+    runs-on: macos-latest
     timeout-minutes: 20
     needs: build
     steps:
@@ -47,7 +49,7 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install chromium
       - uses: actions/download-artifact@v8
         with:
           name: dist

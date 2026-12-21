@@ -199,7 +199,7 @@ On an Apple M-series laptop the smoke run reported 60 fps (16.7 ms frames) in bo
 `.github/workflows/ci.yml` runs on pushes to `main`, pull requests and manual dispatch:
 
 - **build**: `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, checks `dist/_headers` exists and uploads `dist` as an artifact.
-- **smoke**: after `build`, installs Chromium (`npx playwright install --with-deps chromium`), downloads `dist`, runs `npm run smoke` and uploads `artifacts/` (report and screenshots) even on failure.
+- **smoke**: after `build`, runs on `macos-latest` (software WebGL on Ubuntu runners is too slow for the full scene), installs Chromium, downloads `dist`, runs `npm run smoke` and uploads `artifacts/` (report and screenshots) even on failure.
 - **deploy**: after `build` and `smoke`, only on `main` pushes or manual dispatch. Runs `cloudflare/wrangler-action` with `wrangler deploy` (Wrangler pinned to `4.176.2`) and writes the live URL to the job summary.
 
 Hosting is **Cloudflare Workers Static Assets** (`wrangler.jsonc`, assets-only Worker named `pine-hollow` with no `main` script). Static asset requests are free and unlimited on Cloudflare's free plan; the site is about 46 MB across roughly 26 files and the largest file is well under the 25 MiB per-file limit. The first deploy creates the `*.workers.dev` URL (`https://pine-hollow.<your-subdomain>.workers.dev`).
